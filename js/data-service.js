@@ -33,21 +33,50 @@ function ordenarMovimientos(lista) {
   });
 }
 
-export async function cargarTodo() {
+// Errores "pasajeros": no son un problema de permisos ni de datos, se
+// arreglan solos si se vuelve a intentar un instante después. El más típico
+// es "JWT issued at future": el servidor que firma la sesión tiene el reloj
+// un segundo o dos adelantado respecto del que la verifica, y por ese
+// instante rechaza una sesión recién renovada. También se reintenta si no
+// hubo conexión ("Failed to fetch"), por ejemplo al despertar la compu.
+function esErrorPasajero(error) {
+  return /JWT issued at future|Failed to fetch|NetworkError|Load failed/i.test(String((error && error.message) || ""));
+}
+
+const REINTENTOS_MAXIMOS = 3;
+const ESPERA_ENTRE_REINTENTOS_MS = 1500;
+const esperar = (ms) => new Promise(resolve => setTimeout(resolve, ms));
+
+// Trae las 11 tablas. Si alguna falla por un error pasajero, espera un
+// momento y vuelve a pedir todo (hasta REINTENTOS_MAXIMOS veces) antes de
+// darse por vencida: así el cartel rojo de "No se pudieron cargar todos los
+// datos" solo aparece si el problema es real.
+async function traerTodo() {
   const supabaseClient = getClient();
-  const [c, m, o, mv, cc, tc, r, cg, asig, evo, conc] = await Promise.all([
-    supabaseClient.from("conceptos").select("*").order("nombre"),
-    supabaseClient.from("monedas").select("*").order("nombre"),
-    supabaseClient.from("origenes").select("*").order("nombre"),
-    supabaseClient.from("movimientos").select("*").order("fecha", { ascending: false }).order("created_at", { ascending: false }),
-    supabaseClient.from("conciliacion_checks").select("*"),
-    supabaseClient.from("tipos_cambio").select("*"),
-    supabaseClient.from("reservas").select("*").order("nombre"),
-    supabaseClient.from("configuracion_general").select("*"),
-    supabaseClient.from("asignaciones").select("*"),
-    supabaseClient.from("evolucion_comentarios").select("*"),
-    supabaseClient.from("conciliaciones").select("*"),
-  ]);
+  let resultados;
+  for (let intento = 0; ; intento++) {
+    resultados = await Promise.all([
+      supabaseClient.from("conceptos").select("*").order("nombre"),
+      supabaseClient.from("monedas").select("*").order("nombre"),
+      supabaseClient.from("origenes").select("*").order("nombre"),
+      supabaseClient.from("movimientos").select("*").order("fecha", { ascending: false }).order("created_at", { ascending: false }),
+      supabaseClient.from("conciliacion_checks").select("*"),
+      supabaseClient.from("tipos_cambio").select("*"),
+      supabaseClient.from("reservas").select("*").order("nombre"),
+      supabaseClient.from("configuracion_general").select("*"),
+      supabaseClient.from("asignaciones").select("*"),
+      supabaseClient.from("evolucion_comentarios").select("*"),
+      supabaseClient.from("conciliaciones").select("*"),
+    ]);
+    const hayPasajero = resultados.some(r => r.error && esErrorPasajero(r.error));
+    if (!hayPasajero || intento >= REINTENTOS_MAXIMOS) break;
+    await esperar(ESPERA_ENTRE_REINTENTOS_MS);
+  }
+  return resultados;
+}
+
+export async function cargarTodo() {
+  const [c, m, o, mv, cc, tc, r, cg, asig, evo, conc] = await traerTodo();
 
   const errores = [c.error, m.error, o.error, mv.error, cc.error, tc.error, r.error, cg.error, asig.error, evo.error, conc.error].filter(Boolean);
   const errEl = document.getElementById("loadError");
