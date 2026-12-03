@@ -64,6 +64,7 @@ export function setupAllTabs() {
   setupTabGroup("mainTabs", "maintab", {
     dashboard: "section-dashboard",
     gastos: "section-gastos",
+    facturas: "section-facturas",
     configuracion: "section-configuracion",
   });
   // Snapshot, Evolución, Distribución y Flujo de caja son independientes
@@ -92,6 +93,26 @@ export function setupAllTabs() {
     movimientos: "sub-movimientos",
     asignacion: "sub-asignacion",
     conciliacion: "sub-conciliacion",
+  });
+  // Facturas: pestaña principal entre Gastos y Configuración. Su
+  // sub-pestaña "Configuración" es la de las facturas, NO la pestaña
+  // principal de Configuración de la app — por eso el atributo es
+  // "facturassub" y los id de sección empiezan con "facturassub-", para que
+  // los dos grupos no se pisen aunque los dos tengan una pestaña con el
+  // mismo nombre.
+  setupTabGroup("facturasSubtabs", "facturassub", {
+    facturar: "facturassub-facturar",
+    emitidas: "facturassub-emitidas",
+    configuracion: "facturassub-configuracion",
+  });
+  // Tercer nivel: Facturas > Configuración > Clientes / Mis datos fiscales
+  // / Otros. Es el único lugar de la app con tres niveles de solapas; lo
+  // eligió Nadia sabiendo que la alternativa era subir Clientes al nivel de
+  // Facturar y Emitidas.
+  setupTabGroup("facturasConfigSubtabs", "factconfsub", {
+    clientes: "factconfsub-clientes",
+    mis_datos: "factconfsub-mis_datos",
+    otros: "factconfsub-otros",
   });
   setupTabGroup("configSubtabs", "configsub", {
     conceptos: "configsub-conceptos",

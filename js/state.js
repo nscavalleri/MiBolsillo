@@ -120,4 +120,22 @@ export const state = {
   // tocar "Generar Excel", así que tampoco se recuerdan entre sesiones —
   // a propósito, mismo criterio.
   backup: { snapshotMes: "", distribMensualMes: "", flujoMensualMes: "", movDesde: "", movHasta: "", movTodo: false },
+  // Facturas > Configuración.
+  // "paises" es la lista del combo de países (tabla paises: nombre + código
+  // ISO de dos letras + activo). Son 250 filas que no cambian nunca; se
+  // guardan en la base, y no en el código, porque Nadia quiso poder
+  // editarlas. En los combos, España y Argentina se muestran arriba de todo
+  // (ver PAISES_ARRIBA en js/facturas-config.js).
+  paises: [],
+  // "clientes" es a quién le factura. Un cliente se desactiva (activo =
+  // false) cuando deja de usarse, y solo se puede ELIMINAR si no tiene
+  // facturas — eso lo garantiza la base de datos, no el JavaScript.
+  clientes: [],
+  // "configuracionFacturas" es LA ÚNICA FILA de la tabla
+  // configuracion_facturas (id = 1, garantizado por un check en la tabla):
+  // los datos fiscales de Nadia, cómo cobra (efectivo o cuenta bancaria, con
+  // los datos del banco) y el IVA/IRPF por defecto. Es un objeto suelto, no
+  // un array, justamente porque es una sola fila. Arranca en {} y
+  // cargarTodo() lo completa.
+  configuracionFacturas: {},
 };

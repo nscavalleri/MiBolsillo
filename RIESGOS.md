@@ -1,6 +1,7 @@
 # Riesgos y límites de Mi Bolsillo
 
-Última revisión: **24 de septiembre de 2026**
+Última revisión: **3 de diciembre de 2026**
+(revisión anterior: 24 de septiembre de 2026)
 
 Este archivo junta lo que puede salir mal a medida que la app crece, con
 números medidos (no estimados) y qué hacer en cada caso. La idea es no tener
@@ -18,16 +19,32 @@ hacer**.
 |---|---|---|
 | Tope de filas de la API | **Alto** (rompe callado) | Mitigado: se subió a 50.000 |
 | Quién puede entrar a la app | **Alto** (es plata propia) | Verificado el 24/09/2026 — falta confirmar el registro abierto |
-| Permisos de las tablas nuevas (cambio del 30/10/2026) | Medio | Pendiente: cambia cómo se escriben los SQL |
+| Permisos de las tablas nuevas | Medio | **Ya en vigencia** desde el 30/10/2026: toda tabla nueva necesita su `GRANT` |
 | La app recarga todo después de cada guardado | Medio | Sin resolver, no molesta todavía |
-| Egress del plan gratuito | Bajo | 0,2% usado |
+| Egress del plan gratuito | Bajo | 0,2% usado al 23/09 — **a remedir** |
 | Pausa del proyecto por inactividad | Bajo | No aplica mientras se use |
-| Peso de la base | Muy bajo | 2,4% usado |
+| Peso de la base | Muy bajo | 2,4% usado al 23/09 — **a remedir** |
 | Filas duplicadas en `conciliaciones` | Muy bajo | Decidido dejarlo así |
 
 ---
 
-## Dónde estamos hoy (medido el 23/09/2026)
+## Dónde estamos hoy
+
+⚠ **Los números de esta sección son del 23/09/2026 y quedaron viejos.** Al día
+siguiente se borraron los movimientos cargados a mano y se importaron **401
+movimientos históricos** del Excel, y desde entonces pasaron más de dos meses
+de uso normal. O sea que la fila de `movimientos` de la tabla de abajo (49)
+no tiene nada que ver con la realidad de hoy, y las dos conclusiones que
+dependen de ella —el peso de la base y el egress del mes— tampoco.
+
+**Nada de esto es grave**: aunque `movimientos` hubiera pasado de 1.000, el
+tope de filas de la API está en 50.000 (Riesgo 1) y el peso de la base
+arrancaba en 2,4% de 500 MB. Pero conviene volver a medirlo antes de tomar
+cualquier decisión basada en estos números. El SQL para hacerlo está en
+"Cómo medir todo esto", más abajo; el peso de la base y el egress del mes se
+miran en el panel de Supabase (`Settings > Usage`), no salen por SQL.
+
+### Medición del 23/09/2026 (histórica)
 
 | Tabla | Filas |
 |---|---|
@@ -158,6 +175,15 @@ servidor). Como la app se baja todo en cada carga, el egress crece con el
 tamaño de la base **y** con la cantidad de cargas. No crece en línea recta:
 cuanto más grande la base, más pesa cada carga.
 
+**Qué NO cuenta para este límite** (aclaración agregada el 03/12/2026, porque
+ya se confundió una vez): el egress de Supabase mide **solo lo que baja de la
+base de datos**. El código de la app —el HTML, el CSS y los ~25 archivos de
+JavaScript— lo sirve **GitHub Pages**, que es otro servicio, con su propio
+límite (100 GB por mes, ni cerca). Que la app haya pasado de ~233 KB de
+código en septiembre a ~425 KB en diciembre **no mueve el egress de Supabase
+ni un byte**. Lo único que lo mueve es cuántos datos hay y cuántas veces se
+piden.
+
 ### La fórmula
 
 ```
@@ -168,7 +194,11 @@ egress del mes = (movimientos que hay) × 210 bytes × 1,3 × (cargas por día) 
   descripción corta, 227 con una normal, 266 con una larga.
 - **× 1,3** es el resto de las tablas que también se bajan.
 - **cargas por día**: cada guardado dispara una, más cada vez que se abre la
-  app.
+  app. ⚠ Este número creció desde septiembre: hay más pantallas y más cosas
+  que se guardan de a una (el tipo Fijo/Variable de cada concepto, la moneda
+  y el origen por defecto, los orígenes del Snapshot, cada movimiento de un
+  cambio de moneda). Para proyectar, usar la columna de 12 cargas por día,
+  no la de 2.
 
 ### La proyección (con 8 movimientos por día)
 
@@ -188,7 +218,10 @@ comprimidos, así que lo real es bastante menos.
 
 ### Dónde estamos
 
-~12 MB por mes en el peor caso. **0,2% del límite.**
+~12 MB por mes en el peor caso. **0,2% del límite.** (Medido con 49
+movimientos el 23/09/2026 — ver la advertencia de "Dónde estamos hoy": hoy
+hay bastantes más, así que este número subió, pero sigue siendo una fracción
+mínima del límite. El valor real del mes se ve en `Settings > Usage`.)
 
 ### Alternativas para bajarlo, si algún día hace falta
 
@@ -341,7 +374,12 @@ Tres observaciones, ninguna urgente:
 
 ### El riesgo que queda
 
-La política de todas las tablas es `for all to authenticated using (true)`:
+La política de todas las tablas viene en dos redacciones equivalentes, según
+en qué momento se creó cada tabla: `for all to authenticated using (true)`
+(las nuevas) y `for all to public using (auth.role() = 'authenticated')`
+(`conceptos`, `monedas`, `origenes`, `movimientos`, `conciliaciones`,
+`conciliacion_checks`). Hacen exactamente lo mismo, no hace falta unificarlas;
+para una tabla nueva usar la primera. En los dos casos el efecto es el mismo:
 **cualquier usuario autenticado ve y edita todo**. Eso está bien mientras la
 única usuaria sea Nadia.
 
@@ -386,12 +424,13 @@ Con el registro cerrado alcanza para el uso actual.
 
 ---
 
-## Riesgo 8 — Las tablas nuevas necesitan permisos explícitos (desde el 30/10/2026)
+## Riesgo 8 — Las tablas nuevas necesitan permisos explícitos ✅ ya en vigencia
 
 ### Qué es
 
-Supabase avisó por mail que **el 30 de octubre de 2026** deja de dar acceso
-automático a la Data API para las tablas nuevas del esquema `public`.
+Supabase avisó por mail que **el 30 de octubre de 2026** dejaba de dar acceso
+automático a la Data API para las tablas nuevas del esquema `public`. **Esa
+fecha ya pasó: esto rige desde entonces.**
 
 - **Las tablas que ya existen no se tocan.** Siguen funcionando igual, sin
   hacer nada.
@@ -407,8 +446,8 @@ ver con el tope de filas del Riesgo 1, que falla en silencio.
 
 ### Qué hacer
 
-**Desde ahora, todo SQL que cree una tabla tiene que traer los tres bloques
-juntos.** Esta es la plantilla de este proyecto:
+**Todo SQL que cree una tabla tiene que traer los tres bloques juntos.** Esta
+es la plantilla de este proyecto:
 
 ```sql
 -- 1) La tabla
@@ -516,7 +555,8 @@ Supabase, en la sección de uso del proyecto (`Settings > Usage`).
 
 | Señal | Qué hacer |
 |---|---|
-| **Antes del 30/10/2026** | Confirmar que el registro de usuarios está cerrado (Riesgo 7) y adoptar la plantilla de `CREATE TABLE` con grants (Riesgo 8) |
+| ⚠ **Vencido (era antes del 30/10/2026)** | Confirmar que el registro de usuarios está cerrado (Riesgo 7). Lo de la plantilla de `CREATE TABLE` con grants ya está adoptado (Riesgo 8) |
+| **Ahora** | Volver a medir las filas por tabla, el peso de la base y el egress del mes: los números de este archivo son del 23/09/2026, antes de importar los 401 movimientos históricos |
 | Se crea **cualquier tabla nueva** | Usar la plantilla completa del Riesgo 8: tabla + grants + RLS + política |
 | `select count(*) from auth.users` da más de **1** | Investigar quién se registró (Riesgo 7) |
 | `movimientos` pasa de **800** | Implementar la paginación con `.range()` (Riesgo 1) y verificar que la app vea todas las filas |

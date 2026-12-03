@@ -15,6 +15,7 @@ import { setupEditarModal } from './editar-modal.js';
 import { setupEvolucion } from './evolucion.js';
 import { setupPivot } from './dashboard.js';
 import { setupBackup } from './backup.js';
+import { setupFacturasConfig } from './facturas-config.js';
 
 setupAllTabs();
 setupAuth();
@@ -31,6 +32,7 @@ setupEditarModal();
 setupEvolucion();
 setupPivot();
 setupBackup();
+setupFacturasConfig();
 
 // Al girar la rueda del mouse (o hacer scroll con el trackpad) sobre un
 // campo numérico enfocado, el navegador suma/resta de a uno por cada

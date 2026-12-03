@@ -55,6 +55,7 @@ Falta conectar la base de datos: completá SUPABASE_URL y SUPABASE_ANON_KEY en c
 <div class="tabs" id="mainTabs">
 <button class="tab-btn" data-maintab="dashboard">Dashboard</button>
 <button class="tab-btn active" data-maintab="gastos">Gastos</button>
+<button class="tab-btn" data-maintab="facturas">Facturas</button>
 <button class="tab-btn" data-maintab="configuracion">Configuración</button>
 </div>
 
@@ -380,6 +381,124 @@ Falta conectar la base de datos: completá SUPABASE_URL y SUPABASE_ANON_KEY en c
 </div>
 </div>
 
+<!-- ============ FACTURAS ============ -->
+<div id="section-facturas" style="display:none;">
+<div class="tabs subtabs" id="facturasSubtabs">
+<button class="tab-btn active" data-facturassub="facturar">Facturar</button>
+<button class="tab-btn" data-facturassub="emitidas">Emitidas</button>
+<button class="tab-btn" data-facturassub="configuracion">Configuración</button>
+</div>
+
+<div id="facturassub-facturar">
+<div class="card">
+<h3 style="margin-top:0;">Facturar</h3>
+<p class="conciliacion-ayuda">Esta pantalla todavía está vacía: falta definir qué hace.</p>
+</div>
+</div>
+
+<div id="facturassub-emitidas" style="display:none;">
+<div class="card">
+<h3 style="margin-top:0;">Emitidas</h3>
+<p class="conciliacion-ayuda">Esta pantalla todavía está vacía: falta definir qué hace.</p>
+</div>
+</div>
+
+<div id="facturassub-configuracion" style="display:none;">
+<div class="tabs subtabs" id="facturasConfigSubtabs">
+<button class="tab-btn active" data-factconfsub="clientes">Clientes</button>
+<button class="tab-btn" data-factconfsub="mis_datos">Mis datos fiscales</button>
+<button class="tab-btn" data-factconfsub="otros">Otros</button>
+</div>
+
+<div id="factconfsub-clientes">
+<div class="card">
+<div class="conciliacion-header">
+<h3 style="margin-top:0;">Clientes</h3>
+<button class="primary btn-angosto" id="btnNuevoCliente" type="button">+ Nuevo cliente</button>
+</div>
+<p class="conciliacion-ayuda">Un cliente que ya no uses se puede desactivar con el interruptor: deja de aparecer al facturar, pero sus facturas viejas siguen intactas. Eliminar solo se puede si nunca lo facturaste.</p>
+<div id="listaClientes"></div>
+</div>
+</div>
+
+<div id="factconfsub-mis_datos" style="display:none;">
+<div class="card">
+<h3 style="margin-top:0;">Mis datos fiscales</h3>
+<p class="conciliacion-ayuda">Son los datos tuyos que van a salir en la cabecera de cada factura.</p>
+<form id="formMisDatos">
+<label for="misDatosNombre">Nombre y apellido</label>
+<input type="text" id="misDatosNombre" required />
+
+<label for="misDatosIdFiscal">ID fiscal (NIF, CUIL, etc.)</label>
+<input type="text" id="misDatosIdFiscal" required />
+
+<div class="modal-subtitulo">Dirección</div>
+<label for="misDatosDireccion">Dirección</label>
+<input type="text" id="misDatosDireccion" placeholder="Ej: Almirante Enrique 11 1 G" required />
+
+<label for="misDatosCiudad">Ciudad</label>
+<input type="text" id="misDatosCiudad" required />
+
+<label for="misDatosAdicional">Adicional (opcional)</label>
+<input type="text" id="misDatosAdicional" placeholder="Provincia, distrito, etc." />
+
+<label for="misDatosCp">Código postal</label>
+<input type="text" id="misDatosCp" required />
+
+<label for="misDatosPais">País</label>
+<select id="misDatosPais" required></select>
+
+<div class="modal-subtitulo">Contacto</div>
+<label for="misDatosTelefono">Teléfono (opcional)</label>
+<input type="text" id="misDatosTelefono" />
+
+<label for="misDatosEmail">Email (opcional)</label>
+<input type="email" id="misDatosEmail" />
+
+<button type="submit" class="primary">Guardar</button>
+</form>
+</div>
+</div>
+
+<div id="factconfsub-otros" style="display:none;">
+<div class="card">
+<h3 style="margin-top:0;">Cómo cobrás</h3>
+<form id="formOtros">
+<label for="otrosMetodoPago">Método de pago</label>
+<select id="otrosMetodoPago">
+<option value="efectivo">Efectivo</option>
+<option value="cuenta_bancaria">Cuenta bancaria</option>
+</select>
+
+<div id="otrosBloqueBanco">
+<div class="modal-subtitulo">Datos de la cuenta</div>
+<label for="otrosBancoNombre">Banco</label>
+<input type="text" id="otrosBancoNombre" />
+
+<label for="otrosBancoTitular">Titular</label>
+<input type="text" id="otrosBancoTitular" />
+
+<label for="otrosBancoIban">IBAN</label>
+<input type="text" id="otrosBancoIban" />
+
+<label for="otrosBancoSwift">SWIFT / BIC</label>
+<input type="text" id="otrosBancoSwift" />
+</div>
+
+<div class="modal-subtitulo">Parámetros de la factura</div>
+<label for="otrosIva">IVA por defecto (%)</label>
+<input type="number" id="otrosIva" step="0.01" min="0" max="100" required />
+
+<label for="otrosIrpf">IRPF por defecto (%)</label>
+<input type="number" id="otrosIrpf" step="0.01" min="0" max="100" required />
+
+<button type="submit" class="primary">Guardar</button>
+</form>
+</div>
+</div>
+</div>
+</div>
+
 <!-- ============ CONFIGURACIÓN ============ -->
 <div id="section-configuracion" style="display:none;">
 <div class="tabs subtabs" id="configSubtabs">
@@ -604,6 +723,75 @@ Falta conectar la base de datos: completá SUPABASE_URL y SUPABASE_ANON_KEY en c
 <select id="origen" required></select>
 
 <button type="submit" class="primary" id="btnGuardar">Guardar</button>
+</form>
+</div>
+</div>
+
+<!-- MODAL: agregar / editar cliente (Facturas > Configuración > Clientes).
+     Es el único modal con dos columnas en pantalla grande (.modal-ancho +
+     .cliente-grid): un cliente tiene 15 campos y en una sola columna
+     quedaba un formulario larguísimo. En celular las dos columnas se
+     apilan solas (ver css/styles.css). -->
+<div class="modal-overlay" id="clienteOverlay">
+<div class="modal-box modal-ancho">
+<button class="modal-close" id="clienteClose">✕</button>
+<h3 id="clienteTitulo">Nuevo cliente</h3>
+<form id="formCliente">
+<input type="hidden" id="clienteId" />
+
+<div class="cliente-grid">
+<div class="cliente-columna">
+<div class="modal-subtitulo">Identificación</div>
+<label for="clienteIdFiscal">ID fiscal (NIF, CUIL, etc.)</label>
+<input type="text" id="clienteIdFiscal" required />
+
+<label for="clienteNombreLegal">Nombre legal</label>
+<input type="text" id="clienteNombreLegal" required />
+
+<label for="clienteNombreComercial">Nombre comercial (opcional)</label>
+<input type="text" id="clienteNombreComercial" placeholder="Como lo llamás vos" />
+
+<div class="modal-subtitulo">Dirección</div>
+<label for="clientePais">País</label>
+<select id="clientePais" required></select>
+
+<label for="clienteDireccion">Dirección</label>
+<input type="text" id="clienteDireccion" placeholder="Calle, número, piso..." required />
+
+<label for="clienteCiudad">Ciudad</label>
+<input type="text" id="clienteCiudad" required />
+
+<label for="clienteAdicional">Adicional (opcional)</label>
+<input type="text" id="clienteAdicional" placeholder="Provincia, distrito, etc." />
+
+<label for="clienteCp">Código postal</label>
+<input type="text" id="clienteCp" required />
+</div>
+
+<div class="cliente-columna">
+<div class="modal-subtitulo">Contacto de la empresa</div>
+<label for="clienteEmail">Email (opcional)</label>
+<input type="email" id="clienteEmail" />
+
+<label for="clienteTelefono">Teléfono (opcional)</label>
+<input type="text" id="clienteTelefono" />
+
+<div class="modal-subtitulo">Persona de contacto (opcional)</div>
+<label for="clienteContactoNombre">Nombre</label>
+<input type="text" id="clienteContactoNombre" />
+
+<label for="clienteContactoApellido">Apellido</label>
+<input type="text" id="clienteContactoApellido" />
+
+<label for="clienteContactoEmail">Email</label>
+<input type="email" id="clienteContactoEmail" />
+
+<label for="clienteContactoTelefono">Teléfono</label>
+<input type="text" id="clienteContactoTelefono" />
+</div>
+</div>
+
+<button type="submit" class="primary" id="btnGuardarCliente">Guardar</button>
 </form>
 </div>
 </div>

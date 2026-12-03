@@ -1099,3 +1099,38 @@ table.tipo-cambio-tabla td:first-child { text-align: left; padding-left: 4px; }
 }
 .grafico-circular-nombre { flex: 1; }
 .grafico-circular-pct { font-weight: 600; font-variant-numeric: tabular-nums; }
+
+/* ============================================================
+   FACTURAS > CONFIGURACIÓN
+   ============================================================ */
+
+/* El modal de cliente tiene 15 campos: en una sola columna quedaba un
+   formulario altísimo que obligaba a scrollear para llegar a Guardar. En
+   pantalla grande van en dos columnas (.modal-ancho ya lleva el cuadro a
+   860px); por debajo de 620px se apilan solas, igual que .evo-columnas.
+   El minmax(0, 1fr) es a propósito y no se cambia por 1fr a secas: un 1fr
+   suelto no deja que la columna se achique por debajo de lo más largo que
+   tenga adentro, y una dirección larga empujaría la segunda columna fuera
+   del cuadro (ya pasó con el modal de movimientos excepcionales). */
+.cliente-grid {
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 0 20px;
+}
+.cliente-columna { min-width: 0; }
+/* El primer subtítulo de cada columna no lleva la línea de arriba: ahí
+   empieza la columna, no hay nada de qué separarlo. */
+.cliente-columna .modal-subtitulo:first-child {
+  margin-top: 4px; padding-top: 0; border-top: none;
+}
+@media (max-width: 620px) {
+  .cliente-grid { grid-template-columns: 1fr; }
+  /* Apiladas sí hace falta la línea, porque ahora una columna sigue a la
+     otra en vertical. */
+  .cliente-columna + .cliente-columna .modal-subtitulo:first-child {
+    margin-top: 18px; padding-top: 12px; border-top: 1px solid var(--border);
+  }
+}
+
+/* El botón "+ Nuevo cliente" vive en el encabezado de la tarjeta, al lado
+   del título: sin esto los .primary ocupan todo el ancho disponible. */
+.btn-angosto { width: auto; padding: 8px 14px; margin: 0; }
