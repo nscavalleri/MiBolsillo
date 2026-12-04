@@ -186,12 +186,9 @@ function abrirModalCliente(cliente) {
   poner("clienteCiudad",          esNuevo ? "" : cliente.ciudad);
   poner("clienteAdicional",       esNuevo ? "" : cliente.adicional);
   poner("clienteCp",              esNuevo ? "" : cliente.codigo_postal);
+  poner("clienteContacto",        esNuevo ? "" : cliente.contacto);
   poner("clienteEmail",           esNuevo ? "" : cliente.email);
   poner("clienteTelefono",        esNuevo ? "" : cliente.telefono);
-  poner("clienteContactoNombre",  esNuevo ? "" : cliente.contacto_nombre);
-  poner("clienteContactoApellido",esNuevo ? "" : cliente.contacto_apellido);
-  poner("clienteContactoEmail",   esNuevo ? "" : cliente.contacto_email);
-  poner("clienteContactoTelefono",esNuevo ? "" : cliente.contacto_telefono);
 
   // Un cliente nuevo arranca en España, que es lo que Nadia factura casi
   // siempre; uno existente, en el suyo.
@@ -242,12 +239,12 @@ function setupClientes() {
       ciudad:            document.getElementById("clienteCiudad").value.trim(),
       adicional:         oNulo("clienteAdicional"),
       codigo_postal:     document.getElementById("clienteCp").value.trim(),
+      // Un solo bloque de contacto, no uno de la empresa y otro de la
+      // persona: eran el mismo dato dos veces. "contacto" guarda nombre y
+      // apellido juntos, porque nunca hace falta separarlos.
+      contacto:          oNulo("clienteContacto"),
       email:             oNulo("clienteEmail"),
       telefono:          oNulo("clienteTelefono"),
-      contacto_nombre:   oNulo("clienteContactoNombre"),
-      contacto_apellido: oNulo("clienteContactoApellido"),
-      contacto_email:    oNulo("clienteContactoEmail"),
-      contacto_telefono: oNulo("clienteContactoTelefono"),
     };
 
     const id = document.getElementById("clienteId").value;
