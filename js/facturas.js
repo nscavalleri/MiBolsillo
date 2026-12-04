@@ -307,8 +307,12 @@ function bloqueDireccion(v) {
 
 export function dibujarFactura(datos) {
   const { numero, fechaEmision, fechaOperacion, fechaVencimiento,
-          emisor, cliente, metodo, lineas: lns, ivaPct, irpfPct, notas, monedaId } = datos;
-  const { base, importeIva, importeIrpf, total } = calcularImportes(lns, ivaPct, irpfPct);
+          emisor, cliente, metodo, lineas: lns, ivaPct, irpfPct, notas, monedaId, importes } = datos;
+  // Si vienen importes guardados (una factura ya emitida), mandan ellos.
+  // Recalcular daría lo mismo hoy, pero si algún día cambiara la forma de
+  // redondear, una factura vieja tiene que seguir diciendo lo que decía el
+  // día que se emitió.
+  const { base, importeIva, importeIrpf, total } = importes || calcularImportes(lns, ivaPct, irpfPct);
   // El símbolo de ESTA factura, no el que esté elegido en el formulario.
   const sim = simboloDeMoneda(monedaId);
 
@@ -584,4 +588,71 @@ export function setupFacturar() {
     await cargarTodo();
     abrirPreview(dibujarFactura(datos), "Factura " + numero + " emitida. Ya podés descargarla.");
   });
+}
+
+// ============================================================
+// "Generar otra a partir de esta" (Facturas > Emitidas)
+//
+// Carga en el formulario de Facturar todo lo de una factura ya emitida
+// MENOS el número y las fechas: el número lo decide el correlativo cuando
+// se genere, y las fechas se recalculan para la factura nueva (hoy, el
+// último día del mes anterior y el vencimiento según la configuración).
+// Lo que se copia es lo que Nadia no quiere volver a tipear todos los
+// meses: cliente, moneda, líneas, IVA, IRPF, notas y método de pago.
+// ============================================================
+
+export function precargarDesdeFactura(datosPrecarga) {
+  const { clienteId, monedaId, metodoPagoId, lineas: lns, ivaPct, irpfPct, notas } = datosPrecarga;
+
+  lineas = (lns && lns.length ? lns : [{ concepto: "", precio: "", cantidad: "" }])
+    .map(l => ({ concepto: l.concepto, precio: l.precio, cantidad: l.cantidad }));
+
+  const ponerSelect = (id, valor) => {
+    const sel = document.getElementById(id);
+    if (sel && valor !== null && valor !== undefined) sel.value = String(valor);
+  };
+  poblarClientes(); poblarMonedas(); poblarMetodos();
+  ponerSelect("facturaCliente", clienteId);
+  ponerSelect("facturaMoneda", monedaId);
+
+  const chkIva = document.getElementById("facturaIvaCheck");
+  const inputIva = document.getElementById("facturaIvaPct");
+  chkIva.checked = ivaPct !== null && ivaPct !== undefined;
+  inputIva.disabled = !chkIva.checked;
+  if (chkIva.checked) inputIva.value = ivaPct;
+
+  const chkIrpf = document.getElementById("facturaIrpfCheck");
+  const inputIrpf = document.getElementById("facturaIrpfPct");
+  chkIrpf.checked = irpfPct !== null && irpfPct !== undefined;
+  inputIrpf.disabled = !chkIrpf.checked;
+  if (chkIrpf.checked) inputIrpf.value = irpfPct;
+
+  const chkMetodo = document.getElementById("facturaMetodoCheck");
+  const selMetodo = document.getElementById("facturaMetodo");
+  chkMetodo.checked = metodoPagoId !== null && metodoPagoId !== undefined;
+  selMetodo.disabled = !chkMetodo.checked;
+  if (chkMetodo.checked) ponerSelect("facturaMetodo", metodoPagoId);
+
+  document.getElementById("facturaNotas").value = notas || "";
+
+  // Fechas nuevas: esto es una factura nueva, no una copia de la vieja.
+  const hoy = fechaHoyISO();
+  const ponerFecha = (fp, id, valor) => {
+    if (fp) fp.setDate(valor, false);
+    else document.getElementById(id).value = valor;
+  };
+  ponerFecha(fpEmision, "facturaEmision", hoy);
+  ponerFecha(fpOperacion, "facturaOperacion", ultimoDiaDelMesAnterior());
+  ponerFecha(fpVencimiento, "facturaVencimiento", sumarDias(hoy, state.configuracionFacturas.dias_vencimiento ?? 15));
+
+  dibujarLineas();
+  dibujarTotales();
+  renderFacturar();
+
+  // Y se va a Facturar. Se hace clic en la solapa en vez de mostrarla a
+  // mano para que pase por ui-tabs.js y quede guardada como la pestaña
+  // activa, igual que si la hubiera tocado Nadia.
+  const solapa = document.querySelector('#facturasSubtabs button[data-facturassub="facturar"]');
+  if (solapa) solapa.click();
+  window.scrollTo({ top: 0, behavior: "smooth" });
 }

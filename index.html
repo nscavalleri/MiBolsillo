@@ -459,8 +459,39 @@ Falta conectar la base de datos: completá SUPABASE_URL y SUPABASE_ANON_KEY en c
 
 <div id="facturassub-emitidas" style="display:none;">
 <div class="card">
-<h3 style="margin-top:0;">Emitidas</h3>
-<p class="conciliacion-ayuda">Esta pantalla todavía está vacía: falta definir qué hace.</p>
+<h3 style="margin-top:0;">Filtros</h3>
+<div class="filtros-grid">
+<div class="filtro-ancho">
+<label for="filtroFacturaTexto">Buscar</label>
+<input type="search" id="filtroFacturaTexto" placeholder="Número, cliente, concepto o notas..." />
+</div>
+<div>
+<label for="filtroFacturaCliente">Cliente</label>
+<select id="filtroFacturaCliente"><option value="">Todos</option></select>
+</div>
+<div>
+<label for="filtroFacturaAnio">Año</label>
+<select id="filtroFacturaAnio"><option value="">Todos</option></select>
+</div>
+<div>
+<label for="filtroFacturaEstado">Estado</label>
+<select id="filtroFacturaEstado">
+<option value="">Todos</option>
+<option value="pendiente">Pendiente</option>
+<option value="vencida">Vencida</option>
+<option value="pagada">Pagada</option>
+<option value="anulada">Anulada</option>
+</select>
+</div>
+</div>
+</div>
+
+<div class="card card-ancho">
+<div class="conciliacion-header">
+<h3 style="margin-top:0;">Facturas emitidas</h3>
+<span class="conciliacion-resumen" id="resumenEmitidas"></span>
+</div>
+<div id="listaEmitidas"></div>
 </div>
 </div>
 

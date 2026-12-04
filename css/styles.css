@@ -1364,3 +1364,45 @@ table.factura-tabla td:first-child { white-space: normal; }
   margin-bottom: 16px;
 }
 .preview-barra .modal-close { position: static; float: none; }
+
+/* ============================================================
+   FACTURAS > EMITIDAS
+   ============================================================ */
+
+table.emitidas-tabla th { text-align: left; }
+/* El nombre del cliente en un solo renglón. Además de verse mejor, es lo
+   que hace que la tarjeta .card-ancho se ensanche: una tabla cuyas celdas
+   se parten no empuja, y la tarjeta "fit-content" se quedaba clavada en el
+   ancho mínimo con los nombres cortados en tres líneas. Si algún nombre
+   fuera larguísimo, .pivot-wrap da scroll horizontal. */
+.emitidas-cliente { white-space: nowrap; }
+table.emitidas-tabla td { padding: 8px 6px; vertical-align: middle; }
+table.emitidas-tabla th:nth-child(4), table.emitidas-tabla td.emitidas-total { text-align: right; }
+.emitidas-numero { font-weight: 700; white-space: nowrap; }
+.emitidas-fecha { white-space: nowrap; }
+.emitidas-total { white-space: nowrap; font-variant-numeric: tabular-nums; }
+/* Los cuatro botones de acción, siempre en un renglón y sin que la columna
+   crezca: si se parten, la fila se desarma. */
+.emitidas-acciones { white-space: nowrap; width: 1%; text-align: right; }
+.emitidas-acciones .icon-btn { padding: 4px 3px; }
+
+/* El estado de cada factura: un cartelito de color más un <select> chico
+   para cambiarlo. El select va al lado y no reemplaza al cartel porque
+   "Vencida" no es un estado que se pueda elegir — se calcula — así que el
+   cartel puede decir algo que no está en la lista. */
+.emitidas-estado { white-space: nowrap; }
+.estado-chip {
+  display: inline-block; padding: 2px 9px; border-radius: 999px;
+  font-size: 12px; font-weight: 700; white-space: nowrap;
+}
+.estado-pendiente { background: #eef0f3; color: var(--muted); }
+.estado-vencida   { background: #fef2f2; color: #991b1b; }
+.estado-pagada    { background: #e8f8ea; color: #1d6b2b; }
+.estado-anulada   { background: #eef0f3; color: var(--muted); text-decoration: line-through; }
+.estado-select {
+  margin: 4px 0 0; padding: 2px 4px; font-size: 12px;
+  width: auto; display: block;
+}
+/* Una factura anulada se ve apagada en toda la fila, para que no se
+   confunda de un vistazo con una vigente. */
+tr.factura-anulada td { opacity: .55; }

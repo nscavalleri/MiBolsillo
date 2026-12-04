@@ -172,8 +172,13 @@ export const state = {
   // 58 del CONTEXTO.
   //
   // Una factura emitida no se edita ni se borra nunca: se anula (columna
-  // "anulada"). La numeracion es año + 4 digitos y arranca de nuevo cada 1
-  // de enero.
+  // "estado"). La numeracion es año + 4 digitos y arranca de nuevo cada 1
+  // de enero, y un numero anulado NO se reutiliza: tiene que ser
+  // correlativa y sin huecos.
+  //
+  // "estado" guarda tres valores: pendiente, pagada y anulada. "Vencida"
+  // NO se guarda, se calcula (pendiente + fecha_vencimiento pasada), ver
+  // estadoVisible() en js/emitidas.js.
   facturas: [],
   facturasLineas: [],
 };

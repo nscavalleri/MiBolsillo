@@ -24,6 +24,7 @@ import { renderEvolucion } from './evolucion.js';
 import { renderBackup } from './backup.js';
 import { renderFacturasConfig } from './facturas-config.js';
 import { renderFacturar } from './facturas.js';
+import { renderEmitidas } from './emitidas.js';
 
 function ordenarMovimientos(lista) {
   // Más nuevo primero: por fecha descendente y, si coinciden, por
@@ -181,4 +182,5 @@ function renderTodo() {
   renderBackup();
   renderFacturasConfig();
   renderFacturar();
+  renderEmitidas();
 }

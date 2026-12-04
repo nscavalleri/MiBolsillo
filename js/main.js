@@ -17,6 +17,7 @@ import { setupPivot } from './dashboard.js';
 import { setupBackup } from './backup.js';
 import { setupFacturasConfig } from './facturas-config.js';
 import { setupFacturar } from './facturas.js';
+import { setupEmitidas } from './emitidas.js';
 
 setupAllTabs();
 setupAuth();
@@ -35,6 +36,7 @@ setupPivot();
 setupBackup();
 setupFacturasConfig();
 setupFacturar();
+setupEmitidas();
 
 // Al girar la rueda del mouse (o hacer scroll con el trackpad) sobre un
 // campo numérico enfocado, el navegador suma/resta de a uno por cada
