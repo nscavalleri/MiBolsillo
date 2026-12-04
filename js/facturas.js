@@ -91,7 +91,19 @@ function fechaLegible(iso) {
 const nEur = new Intl.NumberFormat("es-ES", { minimumFractionDigits: 2, maximumFractionDigits: 2, useGrouping: "always" });
 const nCant = new Intl.NumberFormat("es-ES", { minimumFractionDigits: 0, maximumFractionDigits: 2, useGrouping: "always" });
 
-function eur(n) { return nEur.format(redondear(n)) + " €"; }
+// El símbolo sale de la moneda elegida, no está fijo en euros. Si la
+// moneda no tiene símbolo cargado (Configuración > Monedas), se usa su
+// nombre: mejor "1.000,00 Oro" que un importe pelado.
+export function simboloDeMoneda(monedaId) {
+  const m = state.monedas.find(x => String(x.id) === String(monedaId));
+  if (!m) return "";
+  return (m.simbolo && m.simbolo.trim()) ? m.simbolo.trim() : m.nombre;
+}
+
+// "imp" por importe. El símbolo va SIEMPRE explícito: así la función que
+// dibuja el papel usa el de la factura y no el que esté elegido en el
+// formulario en ese momento.
+function imp(n, simbolo) { return nEur.format(redondear(n)) + " " + simbolo; }
 
 // Se redondea a dos decimales en CADA paso, no solo al final: es lo que
 // hace cualquier factura, y asi la suma que se imprime cuadra con los
@@ -142,6 +154,7 @@ function irpfElegido() {
 function dibujarLineas() {
   const cont = document.getElementById("listaLineas");
   if (!cont) return;
+  const sim = simboloElegido();
 
   cont.innerHTML = lineas.map((l, i) => `
     <div class="linea-factura">
@@ -160,7 +173,7 @@ function dibujarLineas() {
         </div>
         <div class="linea-campo">
           <span class="linea-etiqueta">Total</span>
-          <span class="linea-total">${eur(totalLinea(l))}</span>
+          <span class="linea-total">${imp(totalLinea(l), sim)}</span>
         </div>
         <button type="button" class="icon-btn linea-borrar" data-borrar-linea="${i}" title="Quitar línea">🗑</button>
       </div>
@@ -176,7 +189,7 @@ function dibujarLineas() {
       // Solo se repinta el total de esa línea y el resumen: si se redibujara
       // todo se perdería el foco y no se podría tipear.
       const celda = input.closest(".linea-factura").querySelector(".linea-total");
-      if (celda) celda.textContent = eur(totalLinea(lineas[i]));
+      if (celda) celda.textContent = imp(totalLinea(lineas[i]), simboloElegido());
       dibujarTotales();
     });
   });
@@ -198,12 +211,38 @@ function dibujarTotales() {
   if (!el) return;
   const { base, importeIva, importeIrpf, total } = calcularImportes(lineas, ivaElegido(), irpfElegido());
   const iva = ivaElegido(), irpf = irpfElegido();
+  const sim = simboloElegido();
 
   el.innerHTML = `
-    <div class="total-fila"><span>Base imponible</span><span>${eur(base)}</span></div>
-    ${iva  !== null ? `<div class="total-fila"><span>IVA ${nCant.format(iva)} % de ${eur(base)}</span><span>${eur(importeIva)}</span></div>` : ""}
-    ${irpf !== null ? `<div class="total-fila"><span>IRPF ${nCant.format(irpf)} % de ${eur(base)}</span><span>-${eur(importeIrpf)}</span></div>` : ""}
-    <div class="total-fila total-final"><span>Total</span><span>${eur(total)}</span></div>`;
+    <div class="total-fila"><span>Base imponible</span><span>${imp(base, sim)}</span></div>
+    ${iva  !== null ? `<div class="total-fila"><span>IVA ${nCant.format(iva)} % de ${imp(base, sim)}</span><span>${imp(importeIva, sim)}</span></div>` : ""}
+    ${irpf !== null ? `<div class="total-fila"><span>IRPF ${nCant.format(irpf)} % de ${imp(base, sim)}</span><span>-${imp(importeIrpf, sim)}</span></div>` : ""}
+    <div class="total-fila total-final"><span>Total</span><span>${imp(total, sim)}</span></div>`;
+}
+
+// La moneda elegida en el formulario. Si todavía no se dibujó el combo,
+// cae en la de por defecto de Otros.
+function monedaElegida() {
+  const sel = document.getElementById("facturaMoneda");
+  const v = sel && sel.value ? sel.value : state.configuracionFacturas.moneda_defecto_id;
+  return v === null || v === undefined || v === "" ? null : Number(v);
+}
+
+function simboloElegido() { return simboloDeMoneda(monedaElegida()); }
+
+function poblarMonedas() {
+  const sel = document.getElementById("facturaMoneda");
+  if (!sel || document.activeElement === sel) return;
+  const previo = sel.value;
+  const activas = state.monedas.filter(m => m.activo);
+  sel.innerHTML = activas.length === 0
+    ? `<option value="">No hay monedas activas</option>`
+    : activas.map(m => {
+        const sim = (m.simbolo && m.simbolo.trim()) ? ` (${escaparTexto(m.simbolo.trim())})` : "";
+        return `<option value="${m.id}">${escaparTexto(m.nombre)}${sim}</option>`;
+      }).join("");
+  const defecto = state.configuracionFacturas.moneda_defecto_id;
+  sel.value = previo || (defecto !== null && defecto !== undefined ? String(defecto) : "");
 }
 
 function poblarClientes() {
@@ -238,6 +277,7 @@ export function renderFacturar() {
   el.textContent = formatoNumero(anio, proximoNumero(anio));
 
   poblarClientes();
+  poblarMonedas();
   poblarMetodos();
   dibujarLineas();
   dibujarTotales();
@@ -267,8 +307,10 @@ function bloqueDireccion(v) {
 
 export function dibujarFactura(datos) {
   const { numero, fechaEmision, fechaOperacion, fechaVencimiento,
-          emisor, cliente, metodo, lineas: lns, ivaPct, irpfPct, notas } = datos;
+          emisor, cliente, metodo, lineas: lns, ivaPct, irpfPct, notas, monedaId } = datos;
   const { base, importeIva, importeIrpf, total } = calcularImportes(lns, ivaPct, irpfPct);
+  // El símbolo de ESTA factura, no el que esté elegido en el formulario.
+  const sim = simboloDeMoneda(monedaId);
 
   return `
   <div class="factura-papel">
@@ -308,9 +350,9 @@ export function dibujarFactura(datos) {
       <tbody>${lns.map(l => `
         <tr>
           <td>${escaparTexto(l.concepto)}</td>
-          <td>${eur(Number(String(l.precio).replace(",", ".")) || 0)}</td>
+          <td>${imp(Number(String(l.precio).replace(",", ".")) || 0, sim)}</td>
           <td>${nCant.format(Number(String(l.cantidad).replace(",", ".")) || 0)}</td>
-          <td>${eur(totalLinea(l))}</td>
+          <td>${imp(totalLinea(l), sim)}</td>
         </tr>`).join("")}</tbody>
     </table>
 
@@ -325,10 +367,10 @@ export function dibujarFactura(datos) {
       </div>
 
       <div class="factura-importes">
-        <div class="total-fila"><span>Base imponible</span><span>${eur(base)}</span></div>
-        ${ivaPct  !== null && ivaPct  !== undefined ? `<div class="total-fila"><span>IVA ${nCant.format(ivaPct)} % de ${eur(base)}</span><span>${eur(importeIva)}</span></div>` : ""}
-        ${irpfPct !== null && irpfPct !== undefined ? `<div class="total-fila"><span>IRPF ${nCant.format(irpfPct)} % de ${eur(base)}</span><span>-${eur(importeIrpf)}</span></div>` : ""}
-        <div class="factura-total-final">Total: ${eur(total)}</div>
+        <div class="total-fila"><span>Base imponible</span><span>${imp(base, sim)}</span></div>
+        ${ivaPct  !== null && ivaPct  !== undefined ? `<div class="total-fila"><span>IVA ${nCant.format(ivaPct)} % de ${imp(base, sim)}</span><span>${imp(importeIva, sim)}</span></div>` : ""}
+        ${irpfPct !== null && irpfPct !== undefined ? `<div class="total-fila"><span>IRPF ${nCant.format(irpfPct)} % de ${imp(base, sim)}</span><span>-${imp(importeIrpf, sim)}</span></div>` : ""}
+        <div class="factura-total-final">Total: ${imp(total, sim)}</div>
       </div>
     </div>
   </div>`;
@@ -357,8 +399,12 @@ function datosDePantalla({ numero }) {
     if (!metodo) { avisarError("Ese método de pago no tiene datos guardados. Abrilo en Otros, guardalo de nuevo y volvé a intentar.", "Faltan datos"); return null; }
   }
 
+  const monedaId = monedaElegida();
+  if (!monedaId) { avisarError("Elegí en qué moneda facturás.", "Faltan datos"); return null; }
+
   return {
     numero,
+    monedaId,
     fechaEmision:     document.getElementById("facturaEmision").value,
     fechaOperacion:   document.getElementById("facturaOperacion").value,
     fechaVencimiento: document.getElementById("facturaVencimiento").value,
@@ -429,6 +475,13 @@ export function setupFacturar() {
   engancharImpuesto("facturaIvaCheck", "facturaIvaPct", "iva_defecto", 21);
   engancharImpuesto("facturaIrpfCheck", "facturaIrpfPct", "irpf_defecto", 15);
 
+  // Cambiar de moneda repinta todos los importes: el número no cambia,
+  // pero el símbolo que lo acompaña sí.
+  document.getElementById("facturaMoneda").addEventListener("change", () => {
+    dibujarLineas();
+    dibujarTotales();
+  });
+
   const chkMetodo = document.getElementById("facturaMetodoCheck");
   chkMetodo.addEventListener("change", () => {
     document.getElementById("facturaMetodo").disabled = !chkMetodo.checked;
@@ -467,7 +520,7 @@ export function setupFacturar() {
     const confirmado = await pedirConfirmacion({
       titulo: "¿Emitir esta factura?",
       lineas: [
-        `Va a quedar como <strong>${numero}</strong> a nombre de <strong>${escaparTexto(datos.cliente.nombre_legal)}</strong>, por <strong>${eur(total)}</strong>.`,
+        `Va a quedar como <strong>${numero}</strong> a nombre de <strong>${escaparTexto(datos.cliente.nombre_legal)}</strong>, por <strong>${imp(total, simboloDeMoneda(datos.monedaId))}</strong>.`,
         "Una vez emitida no se puede editar ni borrar, solo anular. Es así a propósito: una factura que se puede cambiar después no sirve como factura.",
       ],
       textoSi: "Sí, emitila",
@@ -484,6 +537,7 @@ export function setupFacturar() {
       cliente_version_id: datos.cliente.id,
       emisor_version_id:  datos.emisor.id,
       metodo_pago_version_id: datos.metodo ? datos.metodo.id : null,
+      moneda_id: datos.monedaId,
       iva_pct: datos.ivaPct, irpf_pct: datos.irpfPct,
       base_imponible: base, importe_iva: importeIva, importe_irpf: importeIrpf, total,
       notas: datos.notas || null,

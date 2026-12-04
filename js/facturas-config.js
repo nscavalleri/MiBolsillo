@@ -840,6 +840,21 @@ export function renderOtros() {
     const el = document.getElementById(id);
     if (el && document.activeElement !== el) el.value = valor === null || valor === undefined ? "" : valor;
   };
+  // Moneda por defecto: la que se propone al crear una factura. Solo las
+  // activas, con su símbolo al lado para que se vea cuál es cuál.
+  const selMoneda = document.getElementById("otrosMoneda");
+  if (selMoneda && document.activeElement !== selMoneda) {
+    const activas = state.monedas.filter(m => m.activo);
+    selMoneda.innerHTML = activas.length === 0
+      ? `<option value="">No hay monedas activas</option>`
+      : activas.map(m => {
+          const sim = (m.simbolo && m.simbolo.trim()) ? ` (${escapar(m.simbolo.trim())})` : "";
+          return `<option value="${m.id}">${escapar(m.nombre)}${sim}</option>`;
+        }).join("");
+    if (cfg.moneda_defecto_id !== null && cfg.moneda_defecto_id !== undefined) {
+      selMoneda.value = String(cfg.moneda_defecto_id);
+    }
+  }
   poner("otrosIva",  cfg.iva_defecto  === undefined || cfg.iva_defecto  === null ? 21 : cfg.iva_defecto);
   poner("otrosIrpf", cfg.irpf_defecto === undefined || cfg.irpf_defecto === null ? 15 : cfg.irpf_defecto);
   poner("otrosDiasVencimiento", cfg.dias_vencimiento === undefined || cfg.dias_vencimiento === null ? 15 : cfg.dias_vencimiento);
@@ -857,9 +872,11 @@ function setupOtros() {
     if (!Number.isFinite(irpf) || irpf < 0 || irpf > 100) { avisarError("El IRPF tiene que ser un número entre 0 y 100."); return; }
     const dias = Number(document.getElementById("otrosDiasVencimiento").value);
     if (!Number.isInteger(dias) || dias < 0 || dias > 365) { avisarError("Los días hasta el vencimiento tienen que ser un número entero entre 0 y 365."); return; }
+    const monedaId = document.getElementById("otrosMoneda").value;
+    if (!monedaId) { avisarError("Elegí la moneda por defecto.", "Faltan datos"); return; }
 
     const { error } = await getClient().from("configuracion_facturas")
-      .update({ iva_defecto: iva, irpf_defecto: irpf, dias_vencimiento: dias }).eq("id", 1);
+      .update({ iva_defecto: iva, irpf_defecto: irpf, dias_vencimiento: dias, moneda_defecto_id: Number(monedaId) }).eq("id", 1);
     if (error) { avisarError("Error guardando: " + error.message); return; }
     await cargarTodo();
     avisar("La configuración quedó guardada.");

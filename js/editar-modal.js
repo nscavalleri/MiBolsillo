@@ -60,8 +60,9 @@ export function abrirModalEditar({
   tabla, id, nombre, cantidad, campoCantidad, descripcion, campoDescripcion, titulo,
   campoMoneda, monedaId, campoOrigen, origenId,
   campoSigno, signoValor,
+  campoSimbolo, simbolo,
 }) {
-  contextoActual = { tabla, id, campoCantidad, campoDescripcion, campoMoneda, campoOrigen, campoSigno };
+  contextoActual = { tabla, id, campoCantidad, campoDescripcion, campoMoneda, campoOrigen, campoSigno, campoSimbolo };
 
   document.getElementById("editarItemTitulo").textContent = titulo || "Editar";
   document.getElementById("editarItemNombre").value = nombre || "";
@@ -76,6 +77,18 @@ export function abrirModalEditar({
     grupoCantidad.style.display = "none";
     inputCantidad.required = false;
     inputCantidad.value = "";
+  }
+
+  // Símbolo: por ahora solo lo usan las Monedas. Mismo patrón que los
+  // demás campos opcionales de este modal compartido.
+  const grupoSimbolo = document.getElementById("editarItemSimboloGrupo");
+  const inputSimbolo = document.getElementById("editarItemSimbolo");
+  if (campoSimbolo) {
+    grupoSimbolo.style.display = "block";
+    inputSimbolo.value = simbolo || "";
+  } else {
+    grupoSimbolo.style.display = "none";
+    inputSimbolo.value = "";
   }
 
   const grupoDescripcion = document.getElementById("editarItemDescripcionGrupo");
@@ -165,6 +178,13 @@ export function setupEditarModal() {
     }
     // Moneda/origen por defecto: "Sin definir" (el <option value="">) se
     // guarda como null, igual criterio que la descripción de arriba.
+    // Símbolo vacío se guarda como null, igual criterio que la descripción:
+    // "sin símbolo" es siempre lo mismo mire desde donde se mire. Cuando
+    // falta, las facturas muestran el nombre de la moneda en su lugar.
+    if (campoSimbolo) {
+      const texto = document.getElementById("editarItemSimbolo").value.trim();
+      payload[campoSimbolo] = texto === "" ? null : texto;
+    }
     if (campoMoneda) {
       const valor = document.getElementById("editarItemMoneda").value;
       payload[campoMoneda] = valor === "" ? null : valor;

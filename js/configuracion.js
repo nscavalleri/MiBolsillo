@@ -42,6 +42,17 @@ function descripcionConceptoSistema(nombre) {
 // una línea vacía). El nombre de la moneda/origen sale de lookups.js, así
 // que si algún día se referenciara un id ya borrado se vería
 // "(moneda eliminada)"/"(origen eliminado)" en vez de romperse.
+// El símbolo de cada moneda, como etiqueta en la lista, con el mismo
+// formato que las etiquetas de moneda/origen por defecto de Conceptos. Una
+// moneda sin símbolo muestra un aviso en vez de una etiqueta vacía: sin
+// símbolo, las facturas imprimen el nombre completo de la moneda.
+function etiquetaSimboloMoneda(it) {
+  const texto = it.simbolo
+    ? `Símbolo: ${it.simbolo}`
+    : "Sin símbolo — en las facturas va a salir el nombre";
+  return `<div class="config-item-etiquetas"><span class="chip-defecto">${texto}</span></div>`;
+}
+
 function etiquetasDefectoConcepto(it) {
   const partes = [];
   if (it.moneda_defecto_id != null) {
@@ -124,7 +135,8 @@ export function renderConfigLista(tabla, items, contenedorId) {
           ? `<span class="tipo-chip tipo-chip-disabled">${NOMBRE_TIPO_PRINCIPAL[it.tipo_concepto_principal] || "No aplica"}</span>`
           : chipSignoConcepto(tabla, it))
       : "";
-    const etiquetasDefecto = esConceptos ? etiquetasDefectoConcepto(it) : "";
+    const etiquetasDefecto = esConceptos ? etiquetasDefectoConcepto(it)
+      : (tabla === "monedas" ? etiquetaSimboloMoneda(it) : "");
 
     if (descripcionSistema) {
       // Fila grisada de un concepto de sistema: se ve el nombre y el estado
@@ -217,6 +229,10 @@ export function renderConfigLista(tabla, items, contenedorId) {
             campoOrigen: "origen_defecto_id", origenId: actual.origen_defecto_id,
             campoSigno: "tipo_concepto_principal", signoValor: actual.tipo_concepto_principal,
           }
+        // El símbolo es solo de las Monedas: es lo que sale al lado de cada
+        // importe en una factura emitida en esa moneda.
+        : tab === "monedas"
+        ? { campoSimbolo: "simbolo", simbolo: actual.simbolo }
         : {};
       abrirModalEditar({ tabla: tab, id, nombre: actual.nombre, titulo: TITULO_EDITAR[tab], ...extra });
     });
@@ -229,7 +245,7 @@ export function renderConfigLista(tabla, items, contenedorId) {
         titulo: "¿Eliminar esta opción?",
         lineas: [
           `Vas a eliminar <strong>${actual ? actual.nombre : "esta opción"}</strong>.`,
-          "Si ya está usada en algún movimiento, la base no va a dejar borrarla. En ese caso podés desactivarla con el interruptor: deja de aparecer como opción y no se pierde el historial.",
+          "Si ya está usada en algún movimiento o en una factura emitida, la base no va a dejar borrarla. En ese caso podés desactivarla con el interruptor: deja de aparecer como opción y no se pierde el historial.",
         ],
         peligro: true,
         textoSi: "Sí, eliminala",
@@ -239,11 +255,16 @@ export function renderConfigLista(tabla, items, contenedorId) {
       const { error } = await getClient().from(tab).delete().eq("id", id);
       if (error) {
         // 23503 = violación de clave foránea: significa que este
-        // concepto/moneda/origen ya está usado en algún movimiento (o
-        // conciliación), así que la base de datos no deja borrarlo. En ese
-        // caso se avisa y se sugiere desactivarlo en vez de eliminarlo.
+        // concepto/moneda/origen ya está usado en otra tabla, así que la
+        // base de datos no deja borrarlo. Puede ser un movimiento, una
+        // conciliación, un tipo de cambio o —desde que existen facturas—
+        // una factura emitida: la columna facturas.moneda_id va con
+        // "on delete restrict" justamente para esto.
         if (error.code === "23503") {
-          avisarError("No se puede eliminar: ya está usado en movimientos cargados. Desactivalo con el interruptor de la izquierda para que deje de aparecer como opción, sin perder el historial.");
+          avisarError(
+            "Ya está usado en movimientos cargados o en una factura emitida, así que no se puede eliminar: si se borrara, esos registros quedarían apuntando a algo que no existe. Desactivalo con el interruptor de la izquierda y deja de aparecer como opción, sin perder el historial.",
+            "No se puede eliminar"
+          );
         } else {
           avisarError("Error: " + error.message);
         }

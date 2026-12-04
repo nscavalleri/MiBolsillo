@@ -1353,8 +1353,14 @@ table.factura-tabla td:first-child { white-space: normal; }
   font-size: 14px; font-weight: 600;
 }
 
-/* En la vista previa la ✕ no puede ir flotando: se superponía con el
-   "Factura / número" de la esquina. Se saca del flujo y el cuadro deja
-   lugar arriba para ella. */
-#previewOverlay .modal-box { position: relative; padding-top: 44px; }
-#previewOverlay .modal-close { position: absolute; top: 10px; right: 14px; float: none; }
+/* La vista previa tiene su propia barra arriba, con el botón de descargar
+   y la ✕. Va "sticky": la factura scrollea por debajo y el botón queda
+   siempre a la vista, así no hay que bajar hasta el final para bajarla.
+   (Antes la ✕ iba flotando y se superponía con el número de factura.) */
+.preview-barra {
+  position: sticky; top: 0; z-index: 2; background: var(--card);
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 10px; padding: 2px 0 12px; border-bottom: 1px solid var(--border);
+  margin-bottom: 16px;
+}
+.preview-barra .modal-close { position: static; float: none; }

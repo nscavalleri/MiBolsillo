@@ -417,6 +417,9 @@ Falta conectar la base de datos: completá SUPABASE_URL y SUPABASE_ANON_KEY en c
 <button type="button" class="primary btn-angosto" id="btnNuevoClienteDesdeFactura">+ Nuevo</button>
 </div>
 
+<label for="facturaMoneda">Moneda</label>
+<select id="facturaMoneda" required></select>
+
 <div class="modal-subtitulo">Líneas</div>
 <div id="listaLineas"></div>
 <button type="button" class="secondary" id="btnAgregarLinea">+ Agregar línea</button>
@@ -541,6 +544,9 @@ Falta conectar la base de datos: completá SUPABASE_URL y SUPABASE_ANON_KEY en c
 <h3 style="margin-top:0;">Parámetros de la factura</h3>
 <p class="conciliacion-ayuda">Son los valores que se proponen al crear una factura nueva. En cada factura podés cambiarlos: a los clientes de otros países de la UE normalmente no se les cobra IVA.</p>
 <form id="formOtros">
+<label for="otrosMoneda">Moneda por defecto</label>
+<select id="otrosMoneda"></select>
+
 <label for="otrosIva">IVA por defecto (%)</label>
 <input type="number" id="otrosIva" step="0.01" min="0" max="100" required />
 
@@ -827,12 +833,12 @@ Falta conectar la base de datos: completá SUPABASE_URL y SUPABASE_ANON_KEY en c
      Al imprimir, el CSS esconde todo menos #facturaPapel. -->
 <div class="modal-overlay" id="previewOverlay">
 <div class="modal-box modal-ancho">
-<button class="modal-close" id="previewClose">✕</button>
+<div class="preview-barra no-imprimir">
+<button type="button" class="primary btn-angosto" id="btnImprimirFactura">Descargar</button>
+<button class="modal-close" id="previewClose" type="button" title="Cerrar">✕</button>
+</div>
 <div id="previewAviso" class="preview-aviso no-imprimir" style="display:none;"></div>
 <div id="facturaPapel"></div>
-<div class="factura-botones no-imprimir">
-<button type="button" class="secondary" id="btnImprimirFactura">Descargar o imprimir</button>
-</div>
 </div>
 </div>
 
@@ -974,6 +980,12 @@ Falta conectar la base de datos: completá SUPABASE_URL y SUPABASE_ANON_KEY en c
 
 <!-- Igual que el de cantidad: solo se muestra para los ítems que tienen
      descripción (por ahora, Reservas). -->
+<div id="editarItemSimboloGrupo" style="display:none;">
+<label for="editarItemSimbolo">Símbolo</label>
+<input type="text" id="editarItemSimbolo" maxlength="6" placeholder="Ej: € US$ $" />
+<p class="conciliacion-ayuda">Es lo que va a salir al lado de cada importe en las facturas en esta moneda.</p>
+</div>
+
 <div id="editarItemDescripcionGrupo" style="display:none;">
 <label for="editarItemDescripcion">Descripción (opcional)</label>
 <textarea id="editarItemDescripcion" rows="3" placeholder="Ej: para el viaje de julio..."></textarea>
