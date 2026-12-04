@@ -138,4 +138,31 @@ export const state = {
   // un array, justamente porque es una sola fila. Arranca en {} y
   // cargarTodo() lo completa.
   configuracionFacturas: {},
+  // Historial de los datos QUE SE IMPRIMEN en la factura.
+  //
+  // Por que existe: una factura emitida tiene que poder regenerarse años
+  // despues y salir IDENTICA a la que se mando. Si apuntara al cliente por
+  // su id, cambiarle la direccion hoy cambiaria todas sus facturas viejas.
+  // Por eso cada vez que cambia un campo impreso nace una VERSION, y la
+  // factura va a apuntar a la version vigente en el momento de emitirla.
+  //
+  // Solo versionan los campos que salen en el papel (ID fiscal, nombre
+  // legal, direccion, ciudad, adicional, codigo postal y pais). Cambiar el
+  // mail, el telefono, la persona de contacto, el nombre comercial o el
+  // activo/inactivo NO genera version: no se imprimen.
+  //
+  clientesVersiones: [],
+  emisorVersiones: [],
+  // Metodos de pago: efectivo y cada cuenta bancaria. NO son un ajuste sino
+  // algo que Nadia TIENE: en cada factura elige con cual cobra. Por eso son
+  // una lista con su propio historial y no un par de campos en
+  // configuracion_facturas (que solo guarda cual es el de por defecto, en
+  // metodo_pago_defecto_id).
+  //
+  // "datos" es texto libre a proposito: una cuenta de España lleva IBAN y
+  // SWIFT/BIC y una de Argentina lleva alias y CBU. El TITULAR no esta ahi:
+  // sale de configuracion_facturas.nombre, que ya tiene su propio
+  // historial.
+  metodosPago: [],
+  metodosPagoVersiones: [],
 };

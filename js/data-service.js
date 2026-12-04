@@ -48,7 +48,7 @@ const REINTENTOS_MAXIMOS = 3;
 const ESPERA_ENTRE_REINTENTOS_MS = 1500;
 const esperar = (ms) => new Promise(resolve => setTimeout(resolve, ms));
 
-// Trae las 14 tablas. Si alguna falla por un error pasajero, espera un
+// Trae las 18 tablas. Si alguna falla por un error pasajero, espera un
 // momento y vuelve a pedir todo (hasta REINTENTOS_MAXIMOS veces) antes de
 // darse por vencida: así el cartel rojo de "No se pudieron cargar todos los
 // datos" solo aparece si el problema es real.
@@ -74,6 +74,12 @@ async function traerTodo() {
       supabaseClient.from("paises").select("*").order("nombre"),
       supabaseClient.from("clientes").select("*"),
       supabaseClient.from("configuracion_facturas").select("*"),
+      // Historial de los datos impresos. Se pide ordenado por fecha para
+      // que "la version vigente" sea siempre la ultima del array.
+      supabaseClient.from("clientes_versiones").select("*").order("creado_en"),
+      supabaseClient.from("emisor_versiones").select("*").order("creado_en"),
+      supabaseClient.from("metodos_pago").select("*").order("id"),
+      supabaseClient.from("metodos_pago_versiones").select("*").order("creado_en"),
     ]);
     const hayPasajero = resultados.some(r => r.error && esErrorPasajero(r.error));
     if (!hayPasajero || intento >= REINTENTOS_MAXIMOS) break;
@@ -83,9 +89,9 @@ async function traerTodo() {
 }
 
 export async function cargarTodo() {
-  const [c, m, o, mv, cc, tc, r, cg, asig, evo, conc, pais, cli, cfgFact] = await traerTodo();
+  const [c, m, o, mv, cc, tc, r, cg, asig, evo, conc, pais, cli, cfgFact, cliVer, emiVer, metPago, metVer] = await traerTodo();
 
-  const errores = [c.error, m.error, o.error, mv.error, cc.error, tc.error, r.error, cg.error, asig.error, evo.error, conc.error, pais.error, cli.error, cfgFact.error].filter(Boolean);
+  const errores = [c.error, m.error, o.error, mv.error, cc.error, tc.error, r.error, cg.error, asig.error, evo.error, conc.error, pais.error, cli.error, cfgFact.error, cliVer.error, emiVer.error, metPago.error, metVer.error].filter(Boolean);
   const errEl = document.getElementById("loadError");
   if (errores.length > 0) {
     console.error("Error cargando datos de Supabase:", errores);
@@ -144,6 +150,10 @@ export async function cargarTodo() {
   state.paises = pais.data || [];
   state.clientes = cli.data || [];
   state.configuracionFacturas = (cfgFact.data && cfgFact.data[0]) || {};
+  state.clientesVersiones = cliVer.data || [];
+  state.emisorVersiones = emiVer.data || [];
+  state.metodosPago = metPago.data || [];
+  state.metodosPagoVersiones = metVer.data || [];
 
   renderTodo();
 }

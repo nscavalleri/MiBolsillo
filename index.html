@@ -423,8 +423,11 @@ Falta conectar la base de datos: completá SUPABASE_URL y SUPABASE_ANON_KEY en c
 
 <div id="factconfsub-mis_datos" style="display:none;">
 <div class="card">
+<div class="conciliacion-header">
 <h3 style="margin-top:0;">Mis datos fiscales</h3>
-<p class="conciliacion-ayuda">Son los datos tuyos que van a salir en la cabecera de cada factura.</p>
+<button class="icon-btn" id="btnHistorialMisDatos" type="button" title="Historial de cambios">🕑</button>
+</div>
+<p class="conciliacion-ayuda">Son los datos tuyos que van a salir en la cabecera de cada factura. Si cambiás alguno, las facturas ya emitidas se siguen generando con los datos que tenían ese día.</p>
 <form id="formMisDatos">
 <label for="misDatosNombre">Nombre y apellido</label>
 <input type="text" id="misDatosNombre" required />
@@ -462,30 +465,24 @@ Falta conectar la base de datos: completá SUPABASE_URL y SUPABASE_ANON_KEY en c
 
 <div id="factconfsub-otros" style="display:none;">
 <div class="card">
-<h3 style="margin-top:0;">Cómo cobrás</h3>
-<form id="formOtros">
-<label for="otrosMetodoPago">Método de pago</label>
-<select id="otrosMetodoPago">
-<option value="efectivo">Efectivo</option>
-<option value="cuenta_bancaria">Cuenta bancaria</option>
-</select>
+<div class="conciliacion-header">
+<h3 style="margin-top:0;">Métodos de pago</h3>
+<button class="primary btn-angosto" id="btnNuevoMetodo" type="button">+ Nuevo método</button>
+</div>
+<p class="conciliacion-ayuda">Cargá acá cada forma en la que cobrás. Después, en cada factura elegís con cuál. Si cambiás los datos de una cuenta, las facturas ya emitidas se siguen generando con los datos que tenían ese día.</p>
+<div id="listaMetodosPago"></div>
 
-<div id="otrosBloqueBanco">
-<div class="modal-subtitulo">Datos de la cuenta</div>
-<label for="otrosBancoNombre">Banco</label>
-<input type="text" id="otrosBancoNombre" />
-
-<label for="otrosBancoTitular">Titular</label>
-<input type="text" id="otrosBancoTitular" />
-
-<label for="otrosBancoIban">IBAN</label>
-<input type="text" id="otrosBancoIban" />
-
-<label for="otrosBancoSwift">SWIFT / BIC</label>
-<input type="text" id="otrosBancoSwift" />
+<form id="formMetodoDefecto">
+<label for="metodoDefecto">Método de pago por defecto</label>
+<select id="metodoDefecto"></select>
+<button type="submit" class="primary">Guardar</button>
+</form>
 </div>
 
-<div class="modal-subtitulo">Parámetros de la factura</div>
+<div class="card">
+<h3 style="margin-top:0;">Parámetros de la factura</h3>
+<p class="conciliacion-ayuda">Son los valores que se proponen al crear una factura nueva. En cada factura podés cambiarlos: a los clientes de otros países de la UE normalmente no se les cobra IVA.</p>
+<form id="formOtros">
 <label for="otrosIva">IVA por defecto (%)</label>
 <input type="number" id="otrosIva" step="0.01" min="0" max="100" required />
 
@@ -724,6 +721,56 @@ Falta conectar la base de datos: completá SUPABASE_URL y SUPABASE_ANON_KEY en c
 
 <button type="submit" class="primary" id="btnGuardar">Guardar</button>
 </form>
+</div>
+</div>
+
+<!-- MODAL: agregar / editar método de pago (Facturas > Configuración >
+     Otros). El TITULAR no es un campo: sale de "Mis datos fiscales" y se
+     muestra de solo lectura, para que no haya dos sitios donde diga tu
+     nombre. "Datos bancarios" es texto libre a propósito: una cuenta de
+     España lleva IBAN y SWIFT/BIC y una de Argentina lleva alias y CBU. -->
+<div class="modal-overlay" id="metodoOverlay">
+<div class="modal-box">
+<button class="modal-close" id="metodoClose">✕</button>
+<h3 id="metodoTitulo">Nuevo método de pago</h3>
+<form id="formMetodo">
+<input type="hidden" id="metodoId" />
+
+<label for="metodoTipo">Tipo</label>
+<select id="metodoTipo">
+<option value="cuenta_bancaria">Cuenta bancaria</option>
+<option value="efectivo">Efectivo</option>
+</select>
+
+<div id="metodoBloqueBanco">
+<label for="metodoBanco">Banco</label>
+<input type="text" id="metodoBanco" placeholder="Ej: BBVA" />
+
+<label for="metodoTitular">Titular</label>
+<input type="text" id="metodoTitular" readonly />
+<p class="conciliacion-ayuda">Sale de Mis datos fiscales. Para cambiarlo, editalo ahí.</p>
+
+<label for="metodoDatos">Datos bancarios</label>
+<textarea id="metodoDatos" rows="4" placeholder="IBAN: ES...&#10;SWIFT/BIC: ..."></textarea>
+<p class="conciliacion-ayuda">Lo que escribas acá sale impreso tal cual en la factura. Para una cuenta de Argentina podés poner el alias y el CBU.</p>
+</div>
+
+<button type="submit" class="primary" id="btnGuardarMetodo">Guardar</button>
+</form>
+</div>
+</div>
+
+<!-- MODAL: historial de cambios (Facturas > Configuración). Lo usan tanto
+     cada cliente como "Mis datos fiscales": el contenido lo arma
+     js/facturas-config.js y solo cambia el título. Es de SOLO LECTURA a
+     propósito: una factura emitida va a apuntar a una de esas versiones,
+     así que no puede haber forma de editarlas ni borrarlas desde la app. -->
+<div class="modal-overlay" id="historialOverlay">
+<div class="modal-box">
+<button class="modal-close" id="historialClose">✕</button>
+<h3 id="historialTitulo">Historial de cambios</h3>
+<p class="conciliacion-ayuda">Solo se registran los datos que salen impresos en la factura. Cambiar el mail, el teléfono o la persona de contacto no aparece acá.</p>
+<div id="historialCuerpo"></div>
 </div>
 </div>
 
