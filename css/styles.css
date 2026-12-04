@@ -1183,16 +1183,37 @@ button.btn-angosto { width: auto; margin-top: 0; padding: 8px 14px; }
 .factura-cliente-fila { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: center; }
 .factura-cliente-fila select { margin: 0; }
 
-table.factura-lineas th { text-align: center; }
-table.factura-lineas td { padding: 4px 3px; vertical-align: middle; }
-/* Un input dentro de una celda tiene que llenarla entera: cualquier padding
-   que quede alrededor es área muerta donde el clic no enfoca nada (fue un
-   bug real en Tipo de cambio, ver entrada del changelog). */
-table.factura-lineas td input { width: 100%; margin: 0; box-sizing: border-box; }
-table.factura-lineas td.linea-total { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
-table.factura-lineas th:nth-child(2), table.factura-lineas th:nth-child(3) { width: 110px; }
-table.factura-lineas th:nth-child(4) { width: 110px; }
-table.factura-lineas th:last-child { width: 36px; }
+/* Cada línea de la factura es un bloque: el concepto a todo el ancho
+   arriba, y debajo precio, cantidad y total. En una tabla de cuatro
+   columnas el concepto quedaba de dos centímetros y no se leía lo que se
+   escribía. */
+.linea-factura {
+  border: 1px solid var(--border); border-radius: var(--radius);
+  padding: 10px 12px; margin-bottom: 10px;
+}
+.linea-factura .linea-concepto { width: 100%; margin: 0 0 8px; box-sizing: border-box; }
+.linea-numeros {
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr) auto;
+  gap: 10px; align-items: end;
+}
+.linea-campo { min-width: 0; display: flex; flex-direction: column; }
+.linea-campo label, .linea-etiqueta {
+  font-size: 12px; color: var(--muted); margin-bottom: 4px;
+}
+.linea-campo input { width: 100%; margin: 0; box-sizing: border-box; }
+/* El total no es un campo: es el resultado. Se alinea con la base de los
+   dos inputs de al lado para que los tres se lean en la misma línea. */
+.linea-total {
+  font-weight: 700; text-align: right; white-space: nowrap;
+  font-variant-numeric: tabular-nums; padding: 9px 0;
+}
+.linea-borrar { align-self: center; }
+/* En el celular los tres números no entran en un renglón. */
+@media (max-width: 520px) {
+  .linea-numeros { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; }
+  .linea-campo:nth-child(3) { grid-column: 1 / -1; }
+  .linea-total { text-align: left; padding-top: 0; }
+}
 
 .factura-totales { margin: 8px 0 4px; }
 .total-fila {
@@ -1250,10 +1271,17 @@ table.factura-lineas th:last-child { width: 36px; }
 .factura-parte-nombre { font-weight: 600; }
 
 table.factura-tabla { width: 100%; border-collapse: collapse; margin-bottom: 20px; }
+/* Los encabezados van alineados a la DERECHA, igual que los números de
+   abajo: centrados quedaban corridos respecto de la columna que titulan.
+   El de Concepto es la excepción, porque su columna va a la izquierda. */
 table.factura-tabla th {
   background: var(--brand-fucsia); color: #fff; font-weight: 700;
-  padding: 8px 10px; text-align: center;
+  padding: 8px 10px; text-align: right; white-space: nowrap;
 }
+/* Anchos para que "Precio unitario" no empuje a la columna de Concepto. */
+table.factura-tabla th:nth-child(2) { width: 120px; }
+table.factura-tabla th:nth-child(3) { width: 90px; }
+table.factura-tabla th:nth-child(4) { width: 110px; }
 table.factura-tabla th:first-child, table.factura-tabla td:first-child { text-align: left; }
 table.factura-tabla td {
   padding: 10px; border-bottom: 1px solid var(--border);
@@ -1315,9 +1343,13 @@ table.factura-tabla td:first-child { white-space: normal; }
 
 /* Renglón de "factura emitida", arriba de la vista previa. Va adentro del
    cuadro y no como cartel aparte, para no tapar la factura. */
+/* Mismo formato que .load-error (fondo clarito, borde del mismo tono,
+   texto oscuro del mismo tono), pero en el celeste de la app en vez de
+   verde: el verde está reservado para los ingresos (--income) y acá no
+   significa eso, solo "listo". */
 .preview-aviso {
-  background: #e8f8ea; border: 1px solid #b7e3bd; color: #1d6b2b;
-  border-radius: 8px; padding: 10px 12px; margin-bottom: 16px;
+  background: #e6fafc; border: 1px solid var(--accent); color: var(--accent-oscuro);
+  border-radius: var(--radius); padding: 12px 14px; margin-bottom: 16px;
   font-size: 14px; font-weight: 600;
 }
 

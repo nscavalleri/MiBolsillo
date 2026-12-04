@@ -134,42 +134,57 @@ function irpfElegido() {
   return Number.isFinite(v) ? v : null;
 }
 
+// Cada línea se dibuja como un bloque, no como una fila de tabla: el
+// concepto necesita todo el ancho para poder leer lo que se escribe (en
+// una tabla de cuatro columnas quedaba un campo de dos centímetros), y los
+// tres números van debajo. De paso funciona bien en el celular, donde una
+// tabla de cuatro columnas no entra.
 function dibujarLineas() {
-  const tabla = document.getElementById("tablaLineas");
-  if (!tabla) return;
+  const cont = document.getElementById("listaLineas");
+  if (!cont) return;
 
-  tabla.innerHTML = `
-    <thead><tr>
-      <th>Concepto</th><th>Precio Ud.</th><th>Cant.</th><th>Total</th><th></th>
-    </tr></thead>
-    <tbody>${lineas.map((l, i) => `
-      <tr>
-        <td><input type="text" data-linea="${i}" data-campo="concepto" value="${escaparTexto(l.concepto)}" placeholder="Ej: Software testing" /></td>
-        <td><input type="number" step="0.01" min="0" data-linea="${i}" data-campo="precio" value="${escaparTexto(l.precio)}" placeholder="0.00" /></td>
-        <td><input type="number" step="0.01" min="0" data-linea="${i}" data-campo="cantidad" value="${escaparTexto(l.cantidad)}" placeholder="0" /></td>
-        <td class="linea-total">${eur(totalLinea(l))}</td>
-        <td><button type="button" class="icon-btn" data-borrar-linea="${i}" title="Quitar línea">🗑</button></td>
-      </tr>`).join("")}</tbody>`;
+  cont.innerHTML = lineas.map((l, i) => `
+    <div class="linea-factura">
+      <input type="text" class="linea-concepto" data-linea="${i}" data-campo="concepto"
+             value="${escaparTexto(l.concepto)}" placeholder="Concepto — ej: Servicios de QA" />
+      <div class="linea-numeros">
+        <div class="linea-campo">
+          <label for="lineaPrecio${i}">Precio unitario</label>
+          <input type="number" id="lineaPrecio${i}" step="0.01" min="0"
+                 data-linea="${i}" data-campo="precio" value="${escaparTexto(l.precio)}" placeholder="0.00" />
+        </div>
+        <div class="linea-campo">
+          <label for="lineaCantidad${i}">Cantidad</label>
+          <input type="number" id="lineaCantidad${i}" step="0.01" min="0"
+                 data-linea="${i}" data-campo="cantidad" value="${escaparTexto(l.cantidad)}" placeholder="0" />
+        </div>
+        <div class="linea-campo">
+          <span class="linea-etiqueta">Total</span>
+          <span class="linea-total">${eur(totalLinea(l))}</span>
+        </div>
+        <button type="button" class="icon-btn linea-borrar" data-borrar-linea="${i}" title="Quitar línea">🗑</button>
+      </div>
+    </div>`).join("");
 
   // Se re-enganchan los listeners en cada dibujo porque innerHTML los pisa
   // (es el patrón de toda la app). Se escucha "input" y no "change" para
   // que el total se actualice mientras escribís.
-  tabla.querySelectorAll("input[data-linea]").forEach(input => {
+  cont.querySelectorAll("input[data-linea]").forEach(input => {
     input.addEventListener("input", () => {
       const i = Number(input.dataset.linea);
       lineas[i][input.dataset.campo] = input.value;
-      // Solo se repinta el total de esa fila y el resumen: si se redibujara
-      // la tabla entera se perdería el foco y no se podría tipear.
-      const celda = input.closest("tr").querySelector(".linea-total");
+      // Solo se repinta el total de esa línea y el resumen: si se redibujara
+      // todo se perdería el foco y no se podría tipear.
+      const celda = input.closest(".linea-factura").querySelector(".linea-total");
       if (celda) celda.textContent = eur(totalLinea(lineas[i]));
       dibujarTotales();
     });
   });
 
-  tabla.querySelectorAll("[data-borrar-linea]").forEach(btn => {
+  cont.querySelectorAll("[data-borrar-linea]").forEach(btn => {
     btn.addEventListener("click", () => {
       // Siempre queda al menos una línea: una factura sin ninguna no se
-      // puede emitir, y una tabla vacía no deja dónde escribir.
+      // puede emitir, y sin ninguna no habría dónde escribir.
       if (lineas.length === 1) { lineas = [{ concepto: "", precio: "", cantidad: "" }]; }
       else { lineas.splice(Number(btn.dataset.borrarLinea), 1); }
       dibujarLineas();
@@ -266,9 +281,9 @@ export function dibujarFactura(datos) {
     </div>
 
     <div class="factura-chips">
-      <span class="factura-chip">F. Emisión: ${fechaLegible(fechaEmision)}</span>
-      <span class="factura-chip">F. Operación: ${fechaLegible(fechaOperacion)}</span>
-      <span class="factura-chip">Vence: ${fechaLegible(fechaVencimiento)}</span>
+      <span class="factura-chip">Emisión: ${fechaLegible(fechaEmision)}</span>
+      <span class="factura-chip">Operación: ${fechaLegible(fechaOperacion)}</span>
+      <span class="factura-chip">Vencimiento: ${fechaLegible(fechaVencimiento)}</span>
     </div>
 
     <div class="factura-partes">
@@ -288,7 +303,7 @@ export function dibujarFactura(datos) {
 
     <table class="factura-tabla">
       <thead><tr>
-        <th>Concepto</th><th>Precio Ud.</th><th>Cant.</th><th>Total</th>
+        <th>Concepto</th><th>Precio unitario</th><th>Cantidad</th><th>Total</th>
       </tr></thead>
       <tbody>${lns.map(l => `
         <tr>
@@ -323,23 +338,23 @@ export function dibujarFactura(datos) {
 // Devuelve null y avisa si falta algo imprescindible.
 function datosDePantalla({ numero }) {
   const emisor = state.emisorVersiones.length ? state.emisorVersiones[state.emisorVersiones.length - 1] : null;
-  if (!emisor) { avisarError("Todavía no cargaste tus datos fiscales. Andá a Facturas > Configuración > Mis datos fiscales."); return null; }
+  if (!emisor) { avisarError("Todavía no cargaste tus datos fiscales. Andá a Facturas > Configuración > Mis datos fiscales.", "Faltan datos"); return null; }
 
   const clienteId = document.getElementById("facturaCliente").value;
-  if (!clienteId) { avisarError("Elegí a quién le facturás."); return null; }
+  if (!clienteId) { avisarError("Elegí a quién le facturás.", "Faltan datos"); return null; }
   const versiones = state.clientesVersiones.filter(v => String(v.cliente_id) === String(clienteId));
   const cliente = versiones.length ? versiones[versiones.length - 1] : null;
-  if (!cliente) { avisarError("Ese cliente no tiene datos guardados. Abrilo en Clientes, guardalo de nuevo y volvé a intentar."); return null; }
+  if (!cliente) { avisarError("Ese cliente no tiene datos guardados. Abrilo en Clientes, guardalo de nuevo y volvé a intentar.", "Faltan datos"); return null; }
 
   const utiles = lineas.filter(l => String(l.concepto).trim() !== "" && totalLinea(l) !== 0);
-  if (utiles.length === 0) { avisarError("Cargá al menos una línea con concepto, precio y cantidad."); return null; }
+  if (utiles.length === 0) { avisarError("Cargá al menos una línea con concepto, precio y cantidad.", "Faltan datos"); return null; }
 
   let metodo = null;
   if (document.getElementById("facturaMetodoCheck").checked) {
     const metodoId = document.getElementById("facturaMetodo").value;
     const vs = state.metodosPagoVersiones.filter(v => String(v.metodo_pago_id) === String(metodoId));
     metodo = vs.length ? vs[vs.length - 1] : null;
-    if (!metodo) { avisarError("Ese método de pago no tiene datos guardados. Abrilo en Otros, guardalo de nuevo y volvé a intentar."); return null; }
+    if (!metodo) { avisarError("Ese método de pago no tiene datos guardados. Abrilo en Otros, guardalo de nuevo y volvé a intentar.", "Faltan datos"); return null; }
   }
 
   return {
