@@ -63,13 +63,13 @@ function poblarSelectPaises(selectId, idElegido) {
 // Los nombres de clientes los escribe Nadia, así que podrían traer < o &.
 // Todo lo que entra a un template string pasa por acá (mismo criterio que
 // aviso-modal.js, que arma su cuerpo con textContent por la misma razón).
-function escapar(texto) {
+export function escapar(texto) {
   return String(texto === null || texto === undefined ? "" : texto)
     .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;");
 }
 
-function nombrePais(paisId) {
+export function nombrePais(paisId) {
   const p = state.paises.find(x => String(x.id) === String(paisId));
   return p ? p.nombre : "";
 }
@@ -842,6 +842,7 @@ export function renderOtros() {
   };
   poner("otrosIva",  cfg.iva_defecto  === undefined || cfg.iva_defecto  === null ? 21 : cfg.iva_defecto);
   poner("otrosIrpf", cfg.irpf_defecto === undefined || cfg.irpf_defecto === null ? 15 : cfg.irpf_defecto);
+  poner("otrosDiasVencimiento", cfg.dias_vencimiento === undefined || cfg.dias_vencimiento === null ? 15 : cfg.dias_vencimiento);
 }
 
 function setupOtros() {
@@ -854,9 +855,11 @@ function setupOtros() {
     const irpf = Number(document.getElementById("otrosIrpf").value);
     if (!Number.isFinite(iva) || iva < 0 || iva > 100) { avisarError("El IVA tiene que ser un número entre 0 y 100."); return; }
     if (!Number.isFinite(irpf) || irpf < 0 || irpf > 100) { avisarError("El IRPF tiene que ser un número entre 0 y 100."); return; }
+    const dias = Number(document.getElementById("otrosDiasVencimiento").value);
+    if (!Number.isInteger(dias) || dias < 0 || dias > 365) { avisarError("Los días hasta el vencimiento tienen que ser un número entero entre 0 y 365."); return; }
 
     const { error } = await getClient().from("configuracion_facturas")
-      .update({ iva_defecto: iva, irpf_defecto: irpf }).eq("id", 1);
+      .update({ iva_defecto: iva, irpf_defecto: irpf, dias_vencimiento: dias }).eq("id", 1);
     if (error) { avisarError("Error guardando: " + error.message); return; }
     await cargarTodo();
     avisar("La configuración quedó guardada.");
@@ -879,3 +882,7 @@ export function setupFacturasConfig() {
   setupMetodosPago();
   setupOtros();
 }
+
+// Alias con nombres más explícitos, para quien lo importa desde afuera
+// (js/facturas.js). Adentro de este archivo se siguen usando los cortos.
+export { escapar as escaparTexto, nombrePais as nombreDePais };

@@ -390,9 +390,67 @@ Falta conectar la base de datos: completá SUPABASE_URL y SUPABASE_ANON_KEY en c
 </div>
 
 <div id="facturassub-facturar">
-<div class="card">
-<h3 style="margin-top:0;">Facturar</h3>
-<p class="conciliacion-ayuda">Esta pantalla todavía está vacía: falta definir qué hace.</p>
+<div class="card card-ancho">
+<div class="conciliacion-header">
+<h3 style="margin-top:0;">Nueva factura</h3>
+<span class="factura-numero" id="facturaNumero"></span>
+</div>
+
+<div class="factura-fechas">
+<div>
+<label for="facturaEmisionVisible">Fecha de emisión</label>
+<input type="text" id="facturaEmision" required />
+</div>
+<div>
+<label for="facturaOperacionVisible">Fecha de operación</label>
+<input type="text" id="facturaOperacion" required />
+</div>
+<div>
+<label for="facturaVencimientoVisible">Vencimiento</label>
+<input type="text" id="facturaVencimiento" required />
+</div>
+</div>
+
+<label for="facturaCliente">Cliente</label>
+<div class="factura-cliente-fila">
+<select id="facturaCliente" required></select>
+<button type="button" class="primary btn-angosto" id="btnNuevoClienteDesdeFactura">+ Nuevo</button>
+</div>
+
+<div class="modal-subtitulo">Líneas</div>
+<div class="pivot-wrap"><table class="pivot factura-lineas" id="tablaLineas"></table></div>
+<button type="button" class="secondary" id="btnAgregarLinea">+ Agregar línea</button>
+
+<div class="modal-subtitulo">Importes</div>
+<div class="factura-totales" id="facturaTotales"></div>
+
+<label class="factura-check">
+<input type="checkbox" id="facturaIvaCheck" />
+<span>IVA</span>
+<input type="number" id="facturaIvaPct" step="0.01" min="0" max="100" disabled />
+<span>%</span>
+</label>
+
+<label class="factura-check">
+<input type="checkbox" id="facturaIrpfCheck" />
+<span>Retención IRPF</span>
+<input type="number" id="facturaIrpfPct" step="0.01" min="0" max="100" disabled />
+<span>%</span>
+</label>
+
+<label class="factura-check">
+<input type="checkbox" id="facturaMetodoCheck" />
+<span>Incluir el método de pago en la factura</span>
+</label>
+<select id="facturaMetodo" disabled></select>
+
+<label for="facturaNotas">Notas</label>
+<textarea id="facturaNotas" rows="4" placeholder="Lo que quieras que salga al pie de la factura"></textarea>
+
+<div class="factura-botones">
+<button type="button" class="secondary" id="btnPreviewFactura">Vista previa</button>
+<button type="button" class="primary" id="btnGenerarFactura">Generar factura</button>
+</div>
 </div>
 </div>
 
@@ -488,6 +546,9 @@ Falta conectar la base de datos: completá SUPABASE_URL y SUPABASE_ANON_KEY en c
 
 <label for="otrosIrpf">IRPF por defecto (%)</label>
 <input type="number" id="otrosIrpf" step="0.01" min="0" max="100" required />
+
+<label for="otrosDiasVencimiento">Días hasta el vencimiento</label>
+<input type="number" id="otrosDiasVencimiento" step="1" min="0" max="365" required />
 
 <button type="submit" class="primary">Guardar</button>
 </form>
@@ -757,6 +818,21 @@ Falta conectar la base de datos: completá SUPABASE_URL y SUPABASE_ANON_KEY en c
 
 <button type="submit" class="primary" id="btnGuardarMetodo">Guardar</button>
 </form>
+</div>
+</div>
+
+<!-- MODAL: vista previa de la factura. El contenido lo arma
+     js/facturas.js con el MISMO código que usa para regenerar una factura
+     ya emitida, así lo que se ve acá es exactamente lo que se guarda.
+     Al imprimir, el CSS esconde todo menos #facturaPapel. -->
+<div class="modal-overlay" id="previewOverlay">
+<div class="modal-box modal-ancho">
+<button class="modal-close" id="previewClose">✕</button>
+<div id="previewAviso" class="preview-aviso no-imprimir" style="display:none;"></div>
+<div id="facturaPapel"></div>
+<div class="factura-botones no-imprimir">
+<button type="button" class="secondary" id="btnImprimirFactura">Descargar o imprimir</button>
+</div>
 </div>
 </div>
 

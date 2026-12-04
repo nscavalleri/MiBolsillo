@@ -1164,3 +1164,165 @@ button.btn-angosto { width: auto; margin-top: 0; padding: 8px 14px; }
 /* El titular es de solo lectura: se ve apagado para que quede claro que no
    se edita acá sino en Mis datos fiscales. */
 #metodoTitular { background: var(--bg); color: var(--muted); cursor: default; }
+
+/* ============================================================
+   FACTURAS > FACTURAR
+   ============================================================ */
+
+.factura-numero {
+  font-size: 20px; font-weight: 700; color: var(--brand-fucsia);
+  letter-spacing: .5px;
+}
+.factura-fechas {
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 12px;
+}
+@media (max-width: 560px) { .factura-fechas { grid-template-columns: 1fr; } }
+
+/* El select y el "+ Nuevo" en el mismo renglón. El select se come el
+   espacio que sobra (minmax(0,1fr) y no 1fr: ver .cliente-grid). */
+.factura-cliente-fila { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: center; }
+.factura-cliente-fila select { margin: 0; }
+
+table.factura-lineas th { text-align: center; }
+table.factura-lineas td { padding: 4px 3px; vertical-align: middle; }
+/* Un input dentro de una celda tiene que llenarla entera: cualquier padding
+   que quede alrededor es área muerta donde el clic no enfoca nada (fue un
+   bug real en Tipo de cambio, ver entrada del changelog). */
+table.factura-lineas td input { width: 100%; margin: 0; box-sizing: border-box; }
+table.factura-lineas td.linea-total { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+table.factura-lineas th:nth-child(2), table.factura-lineas th:nth-child(3) { width: 110px; }
+table.factura-lineas th:nth-child(4) { width: 110px; }
+table.factura-lineas th:last-child { width: 36px; }
+
+.factura-totales { margin: 8px 0 4px; }
+.total-fila {
+  display: flex; justify-content: space-between; gap: 16px;
+  padding: 3px 0; font-size: 14px;
+}
+.total-fila span:last-child { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.total-fila.total-final {
+  border-top: 1px solid var(--border); margin-top: 6px; padding-top: 8px;
+  font-size: 17px; font-weight: 700;
+}
+
+/* Los dos checks de impuestos y el del método de pago: el texto y el
+   porcentaje en el mismo renglón que el casillero. */
+.factura-check {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  margin: 10px 0 0; font-size: 14px; cursor: pointer;
+}
+.factura-check input[type="number"] { width: 90px; margin: 0; }
+.factura-check input[type="checkbox"] { width: auto; margin: 0; }
+
+.factura-botones { display: flex; gap: 10px; margin-top: 18px; }
+.factura-botones button { flex: 1; margin-top: 0; }
+
+/* ============================================================
+   EL PAPEL DE LA FACTURA
+   Se usa igual en la vista previa y al regenerar una factura vieja.
+   ============================================================ */
+
+.factura-papel { background: #fff; color: #222; font-size: 13px; line-height: 1.45; }
+.factura-cabecera {
+  display: flex; justify-content: space-between; align-items: flex-start;
+  gap: 20px; flex-wrap: wrap;
+}
+.factura-emisor-nombre {
+  font-size: 26px; font-weight: 800; letter-spacing: 1px;
+  color: var(--brand-fucsia); text-transform: uppercase; max-width: 60%;
+}
+.factura-titulo { text-align: right; }
+.factura-titulo-chico { font-size: 18px; color: #555; }
+.factura-titulo-numero { font-size: 26px; font-weight: 700; letter-spacing: 1px; }
+
+.factura-chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 18px 0 24px; }
+.factura-chip {
+  background: var(--bg); border: 1px solid var(--border); border-radius: 999px;
+  padding: 5px 12px; font-size: 12px; white-space: nowrap;
+}
+
+.factura-partes {
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 20px; margin-bottom: 24px;
+}
+.factura-parte-derecha { text-align: right; }
+.factura-parte-titulo { font-weight: 700; margin-bottom: 6px; }
+.factura-parte-nombre { font-weight: 600; }
+
+table.factura-tabla { width: 100%; border-collapse: collapse; margin-bottom: 20px; }
+table.factura-tabla th {
+  background: var(--brand-fucsia); color: #fff; font-weight: 700;
+  padding: 8px 10px; text-align: center;
+}
+table.factura-tabla th:first-child, table.factura-tabla td:first-child { text-align: left; }
+table.factura-tabla td {
+  padding: 10px; border-bottom: 1px solid var(--border);
+  text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums;
+}
+table.factura-tabla td:first-child { white-space: normal; }
+
+.factura-cierre {
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 300px);
+  gap: 24px; align-items: start;
+}
+.factura-notas { font-size: 12px; }
+.factura-notas-titulo { font-weight: 700; margin-top: 12px; margin-bottom: 2px; }
+.factura-notas-titulo:first-child { margin-top: 0; }
+.factura-importes .total-fila { font-size: 13px; }
+.factura-total-final {
+  margin-top: 10px; padding-top: 10px; border-top: 2px solid var(--brand-fucsia);
+  font-size: 20px; font-weight: 700; text-align: right; color: var(--brand-fucsia);
+}
+@media (max-width: 620px) {
+  .factura-partes, .factura-cierre { grid-template-columns: 1fr; }
+  .factura-parte-derecha { text-align: left; }
+}
+
+/* ============================================================
+   IMPRESIÓN
+   "Descargar o imprimir" abre el diálogo del navegador, donde se elige
+   "Guardar como PDF". No hace falta ninguna librería: el navegador ya
+   sabe hacer PDFs, y salen con texto de verdad (se puede buscar y copiar)
+   en vez de una imagen.
+   ============================================================ */
+
+@media print {
+  /* Se esconde TODO lo que cuelga del body y después se muestra SOLO el
+     cuadro de la vista previa. Va con display:none y no con
+     visibility:hidden: lo invisible igual ocupa su lugar, y la factura
+     terminaba impresa a media hoja, debajo del hueco que dejaba la app. */
+  body > * { display: none !important; }
+  body > #previewOverlay {
+    display: block !important; position: static;
+    background: none; padding: 0; inset: auto;
+  }
+  #previewOverlay .modal-box {
+    max-width: none; max-height: none; overflow: visible;
+    padding: 0; box-shadow: none; border-radius: 0; width: 100%;
+  }
+  .no-imprimir, .modal-close { display: none !important; }
+  /* Fondo blanco: si no, con "gráficos de fondo" activado se imprime el
+     gris de la app en todo el resto de la hoja. */
+  html, body, #previewOverlay .modal-box, .factura-papel { background: #fff !important; }
+  @page { margin: 18mm 15mm; }
+  /* Los colores de fondo (el encabezado coral de la tabla) no se imprimen
+     por defecto en ningún navegador: hay que pedirlo. */
+  table.factura-tabla th { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  /* Que una factura larga no corte una línea por la mitad entre hojas. */
+  table.factura-tabla tr { break-inside: avoid; }
+  .factura-cierre { break-inside: avoid; }
+}
+
+/* Renglón de "factura emitida", arriba de la vista previa. Va adentro del
+   cuadro y no como cartel aparte, para no tapar la factura. */
+.preview-aviso {
+  background: #e8f8ea; border: 1px solid #b7e3bd; color: #1d6b2b;
+  border-radius: 8px; padding: 10px 12px; margin-bottom: 16px;
+  font-size: 14px; font-weight: 600;
+}
+
+/* En la vista previa la ✕ no puede ir flotando: se superponía con el
+   "Factura / número" de la esquina. Se saca del flujo y el cuadro deja
+   lugar arriba para ella. */
+#previewOverlay .modal-box { position: relative; padding-top: 44px; }
+#previewOverlay .modal-close { position: absolute; top: 10px; right: 14px; float: none; }

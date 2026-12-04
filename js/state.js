@@ -165,4 +165,15 @@ export const state = {
   // historial.
   metodosPago: [],
   metodosPagoVersiones: [],
+  // Facturas emitidas y sus lineas. Una factura NO guarda el cliente ni
+  // "mis datos": guarda a que VERSION apuntaba el dia que se emitio
+  // (cliente_version_id, emisor_version_id, metodo_pago_version_id). Por
+  // eso regenerarla años despues devuelve la misma factura. Ver la entrada
+  // 58 del CONTEXTO.
+  //
+  // Una factura emitida no se edita ni se borra nunca: se anula (columna
+  // "anulada"). La numeracion es año + 4 digitos y arranca de nuevo cada 1
+  // de enero.
+  facturas: [],
+  facturasLineas: [],
 };

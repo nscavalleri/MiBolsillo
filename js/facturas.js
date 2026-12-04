@@ -1,0 +1,518 @@
+// Facturas > Facturar: armar y emitir una factura.
+//
+// LA IDEA CENTRAL, que conviene entender antes de tocar nada:
+//
+// Una factura emitida NO guarda los datos del cliente ni los tuyos. Guarda
+// a que VERSION de cada cosa apuntaba el dia que se emitio
+// (clientes_versiones, emisor_versiones, metodos_pago_versiones). Por eso
+// regenerar una factura de hace cinco años devuelve exactamente la que
+// mandaste, aunque desde entonces te hayas mudado o el cliente haya
+// cambiado de direccion. Ver la entrada 57 del CONTEXTO.
+//
+// Consecuencia practica: la funcion que dibuja el papel (dibujarFactura)
+// recibe SIEMPRE versiones, nunca fichas. La vista previa le pasa las
+// versiones vigentes hoy; "Emitidas" le va a pasar las que quedaron
+// guardadas. Es el mismo codigo, asi que lo que se ve en la vista previa
+// es exactamente lo que se va a poder regenerar despues.
+//
+// Como se calcula (verificado contra las facturas reales de Nadia):
+//   base imponible = suma de (precio unitario x cantidad) de cada linea
+//   IVA  = base x iva%    (suma)
+//   IRPF = base x irpf%   (resta)
+//   total = base + IVA - IRPF
+// Los dos impuestos se calculan sobre la BASE, nunca uno sobre el otro.
+
+import { state } from './state.js';
+import { getClient } from './config.js';
+import { cargarTodo } from './data-service.js';
+import { initFechaPicker, fechaHoyISO } from './fecha-picker.js';
+import { avisarError } from './aviso-modal.js';
+import { pedirConfirmacion } from './confirmar-modal.js';
+import { nombreCliente, nombreMetodoPago, escaparTexto, nombreDePais } from './facturas-config.js';
+
+// Las lineas de la factura que se esta armando viven solo en memoria hasta
+// que se toca "Generar factura". No se guardan en Supabase a medio hacer:
+// una factura a medias no es una factura.
+let lineas = [{ concepto: "", precio: "", cantidad: "" }];
+let fpEmision = null, fpOperacion = null, fpVencimiento = null;
+
+// ============================================================
+// NUMERACION
+//
+// "20260001" = año + correlativo de 4 digitos. El correlativo arranca de
+// nuevo en 1 cada 1 de enero, a pedido de Nadia.
+//
+// El numero se calcula al GENERAR, no al abrir la pantalla: si se calculara
+// antes y se dejara la pantalla abierta, dos facturas podrian salir con el
+// mismo numero. Igual la base tiene unique(anio, correlativo) como red.
+// ============================================================
+
+function proximoNumero(anio) {
+  const delAnio = state.facturas.filter(f => Number(f.anio) === Number(anio));
+  const ultimo = delAnio.reduce((max, f) => Math.max(max, Number(f.correlativo) || 0), 0);
+  return ultimo + 1;
+}
+
+function formatoNumero(anio, correlativo) {
+  return String(anio) + String(correlativo).padStart(4, "0");
+}
+
+// ============================================================
+// FECHAS
+// ============================================================
+
+function ultimoDiaDelMesAnterior() {
+  const hoy = new Date();
+  // El dia 0 de un mes es el ultimo del mes anterior.
+  const d = new Date(hoy.getFullYear(), hoy.getMonth(), 0);
+  return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+}
+
+function sumarDias(iso, dias) {
+  const [a, m, d] = iso.split("-").map(Number);
+  const f = new Date(a, m - 1, d + Number(dias || 0));
+  return f.getFullYear() + "-" + String(f.getMonth() + 1).padStart(2, "0") + "-" + String(f.getDate()).padStart(2, "0");
+}
+
+function fechaLegible(iso) {
+  if (!iso) return "";
+  const [a, m, d] = String(iso).split("-");
+  return `${d}/${m}/${a}`;
+}
+
+// ============================================================
+// IMPORTES
+// ============================================================
+
+// "useGrouping: always" a propósito: en español, por defecto, los números
+// de CUATRO dígitos no llevan punto de miles (4725,00 en vez de 4.725,00).
+// En un importe eso se lee peor y no es lo que mostraban las facturas que
+// Nadia venía usando, así que se fuerza el punto siempre.
+const nEur = new Intl.NumberFormat("es-ES", { minimumFractionDigits: 2, maximumFractionDigits: 2, useGrouping: "always" });
+const nCant = new Intl.NumberFormat("es-ES", { minimumFractionDigits: 0, maximumFractionDigits: 2, useGrouping: "always" });
+
+function eur(n) { return nEur.format(redondear(n)) + " €"; }
+
+// Se redondea a dos decimales en CADA paso, no solo al final: es lo que
+// hace cualquier factura, y asi la suma que se imprime cuadra con los
+// numeros que se imprimen. Si se redondeara solo al final, la base podria
+// decir 100,00 y el total salir de 99,995.
+function redondear(n) {
+  return Math.round((Number(n) + Number.EPSILON) * 100) / 100;
+}
+
+function totalLinea(l) {
+  const p = Number(String(l.precio).replace(",", "."));
+  const c = Number(String(l.cantidad).replace(",", "."));
+  if (!Number.isFinite(p) || !Number.isFinite(c)) return 0;
+  return redondear(p * c);
+}
+
+// Devuelve todos los importes de la factura de una sola vez, para que la
+// pantalla, la vista previa y lo que se guarda usen EXACTAMENTE la misma
+// cuenta. Si alguna vez no cuadran, es que alguien dejo de llamar a esto.
+export function calcularImportes(lineasFactura, ivaPct, irpfPct) {
+  const base = redondear(lineasFactura.reduce((s, l) => s + totalLinea(l), 0));
+  const importeIva  = ivaPct  === null || ivaPct  === undefined ? 0 : redondear(base * Number(ivaPct)  / 100);
+  const importeIrpf = irpfPct === null || irpfPct === undefined ? 0 : redondear(base * Number(irpfPct) / 100);
+  return { base, importeIva, importeIrpf, total: redondear(base + importeIva - importeIrpf) };
+}
+
+// ============================================================
+// LA PANTALLA
+// ============================================================
+
+function ivaElegido() {
+  if (!document.getElementById("facturaIvaCheck").checked) return null;
+  const v = Number(document.getElementById("facturaIvaPct").value);
+  return Number.isFinite(v) ? v : null;
+}
+
+function irpfElegido() {
+  if (!document.getElementById("facturaIrpfCheck").checked) return null;
+  const v = Number(document.getElementById("facturaIrpfPct").value);
+  return Number.isFinite(v) ? v : null;
+}
+
+function dibujarLineas() {
+  const tabla = document.getElementById("tablaLineas");
+  if (!tabla) return;
+
+  tabla.innerHTML = `
+    <thead><tr>
+      <th>Concepto</th><th>Precio Ud.</th><th>Cant.</th><th>Total</th><th></th>
+    </tr></thead>
+    <tbody>${lineas.map((l, i) => `
+      <tr>
+        <td><input type="text" data-linea="${i}" data-campo="concepto" value="${escaparTexto(l.concepto)}" placeholder="Ej: Software testing" /></td>
+        <td><input type="number" step="0.01" min="0" data-linea="${i}" data-campo="precio" value="${escaparTexto(l.precio)}" placeholder="0.00" /></td>
+        <td><input type="number" step="0.01" min="0" data-linea="${i}" data-campo="cantidad" value="${escaparTexto(l.cantidad)}" placeholder="0" /></td>
+        <td class="linea-total">${eur(totalLinea(l))}</td>
+        <td><button type="button" class="icon-btn" data-borrar-linea="${i}" title="Quitar línea">🗑</button></td>
+      </tr>`).join("")}</tbody>`;
+
+  // Se re-enganchan los listeners en cada dibujo porque innerHTML los pisa
+  // (es el patrón de toda la app). Se escucha "input" y no "change" para
+  // que el total se actualice mientras escribís.
+  tabla.querySelectorAll("input[data-linea]").forEach(input => {
+    input.addEventListener("input", () => {
+      const i = Number(input.dataset.linea);
+      lineas[i][input.dataset.campo] = input.value;
+      // Solo se repinta el total de esa fila y el resumen: si se redibujara
+      // la tabla entera se perdería el foco y no se podría tipear.
+      const celda = input.closest("tr").querySelector(".linea-total");
+      if (celda) celda.textContent = eur(totalLinea(lineas[i]));
+      dibujarTotales();
+    });
+  });
+
+  tabla.querySelectorAll("[data-borrar-linea]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      // Siempre queda al menos una línea: una factura sin ninguna no se
+      // puede emitir, y una tabla vacía no deja dónde escribir.
+      if (lineas.length === 1) { lineas = [{ concepto: "", precio: "", cantidad: "" }]; }
+      else { lineas.splice(Number(btn.dataset.borrarLinea), 1); }
+      dibujarLineas();
+      dibujarTotales();
+    });
+  });
+}
+
+function dibujarTotales() {
+  const el = document.getElementById("facturaTotales");
+  if (!el) return;
+  const { base, importeIva, importeIrpf, total } = calcularImportes(lineas, ivaElegido(), irpfElegido());
+  const iva = ivaElegido(), irpf = irpfElegido();
+
+  el.innerHTML = `
+    <div class="total-fila"><span>Base imponible</span><span>${eur(base)}</span></div>
+    ${iva  !== null ? `<div class="total-fila"><span>IVA ${nCant.format(iva)} % de ${eur(base)}</span><span>${eur(importeIva)}</span></div>` : ""}
+    ${irpf !== null ? `<div class="total-fila"><span>IRPF ${nCant.format(irpf)} % de ${eur(base)}</span><span>-${eur(importeIrpf)}</span></div>` : ""}
+    <div class="total-fila total-final"><span>Total</span><span>${eur(total)}</span></div>`;
+}
+
+function poblarClientes() {
+  const sel = document.getElementById("facturaCliente");
+  if (!sel || document.activeElement === sel) return;
+  const previo = sel.value;
+  const activos = state.clientes.filter(c => c.activo);
+  sel.innerHTML = activos.length === 0
+    ? `<option value="">No hay clientes activos</option>`
+    : `<option value="">Elegí un cliente...</option>` +
+      activos.map(c => `<option value="${c.id}">${escaparTexto(nombreCliente(c))}</option>`).join("");
+  if (previo) sel.value = previo;
+}
+
+function poblarMetodos() {
+  const sel = document.getElementById("facturaMetodo");
+  if (!sel || document.activeElement === sel) return;
+  const previo = sel.value;
+  const activos = state.metodosPago.filter(m => m.activo);
+  sel.innerHTML = activos.length === 0
+    ? `<option value="">No hay métodos de pago activos</option>`
+    : activos.map(m => `<option value="${m.id}">${escaparTexto(nombreMetodoPago(m))}</option>`).join("");
+  const defecto = state.configuracionFacturas.metodo_pago_defecto_id;
+  sel.value = previo || (defecto !== null && defecto !== undefined ? String(defecto) : "");
+}
+
+export function renderFacturar() {
+  const el = document.getElementById("facturaNumero");
+  if (!el) return;
+
+  const anio = new Date().getFullYear();
+  el.textContent = formatoNumero(anio, proximoNumero(anio));
+
+  poblarClientes();
+  poblarMetodos();
+  dibujarLineas();
+  dibujarTotales();
+
+  // Los porcentajes sugeridos salen de Otros, pero solo se pisan si el
+  // campo está vacío o deshabilitado: si Nadia puso un 10% a mano para esta
+  // factura, un cargarTodo() de otra pantalla no se lo puede borrar.
+  const iva = document.getElementById("facturaIvaPct");
+  const irpf = document.getElementById("facturaIrpfPct");
+  if (iva && iva.disabled) iva.value = state.configuracionFacturas.iva_defecto ?? 21;
+  if (irpf && irpf.disabled) irpf.value = state.configuracionFacturas.irpf_defecto ?? 15;
+}
+
+// ============================================================
+// EL PAPEL
+//
+// Recibe VERSIONES, no fichas: ver el comentario del principio. La vista
+// previa le pasa las vigentes hoy; "Emitidas" le va a pasar las guardadas.
+// ============================================================
+
+function bloqueDireccion(v) {
+  const linea3 = [v.codigo_postal, v.ciudad].filter(Boolean).join(" ");
+  const linea4 = [v.adicional, nombreDePais(v.pais_id)].filter(Boolean).join(", ");
+  return [v.direccion, linea3, linea4].filter(Boolean)
+    .map(x => `<div>${escaparTexto(x)}</div>`).join("");
+}
+
+export function dibujarFactura(datos) {
+  const { numero, fechaEmision, fechaOperacion, fechaVencimiento,
+          emisor, cliente, metodo, lineas: lns, ivaPct, irpfPct, notas } = datos;
+  const { base, importeIva, importeIrpf, total } = calcularImportes(lns, ivaPct, irpfPct);
+
+  return `
+  <div class="factura-papel">
+    <div class="factura-cabecera">
+      <div class="factura-emisor-nombre">${escaparTexto(emisor.nombre)}</div>
+      <div class="factura-titulo">
+        <div class="factura-titulo-chico">Factura</div>
+        <div class="factura-titulo-numero">${escaparTexto(numero)}</div>
+      </div>
+    </div>
+
+    <div class="factura-chips">
+      <span class="factura-chip">F. Emisión: ${fechaLegible(fechaEmision)}</span>
+      <span class="factura-chip">F. Operación: ${fechaLegible(fechaOperacion)}</span>
+      <span class="factura-chip">Vence: ${fechaLegible(fechaVencimiento)}</span>
+    </div>
+
+    <div class="factura-partes">
+      <div class="factura-parte">
+        <div class="factura-parte-titulo">Proveedor</div>
+        <div class="factura-parte-nombre">${escaparTexto(emisor.nombre)}</div>
+        <div>${escaparTexto(emisor.id_fiscal)}</div>
+        ${bloqueDireccion(emisor)}
+      </div>
+      <div class="factura-parte factura-parte-derecha">
+        <div class="factura-parte-titulo">Cliente</div>
+        <div class="factura-parte-nombre">${escaparTexto(cliente.nombre_legal)}</div>
+        <div>${escaparTexto(cliente.id_fiscal)}</div>
+        ${bloqueDireccion(cliente)}
+      </div>
+    </div>
+
+    <table class="factura-tabla">
+      <thead><tr>
+        <th>Concepto</th><th>Precio Ud.</th><th>Cant.</th><th>Total</th>
+      </tr></thead>
+      <tbody>${lns.map(l => `
+        <tr>
+          <td>${escaparTexto(l.concepto)}</td>
+          <td>${eur(Number(String(l.precio).replace(",", ".")) || 0)}</td>
+          <td>${nCant.format(Number(String(l.cantidad).replace(",", ".")) || 0)}</td>
+          <td>${eur(totalLinea(l))}</td>
+        </tr>`).join("")}</tbody>
+    </table>
+
+    <div class="factura-cierre">
+      <div class="factura-notas">
+        ${notas ? `<div class="factura-notas-titulo">Notas</div><div>${escaparTexto(notas).replace(/\n/g, "<br>")}</div>` : ""}
+        ${metodo ? `
+          <div class="factura-notas-titulo">Método de pago</div>
+          <div>${escaparTexto(metodo.tipo === "efectivo" ? "Efectivo" : metodo.banco || "")}</div>
+          ${metodo.tipo === "efectivo" ? "" : `<div>Titular: ${escaparTexto(emisor.nombre)}</div>`}
+          ${metodo.datos ? `<div>${escaparTexto(metodo.datos).replace(/\n/g, "<br>")}</div>` : ""}` : ""}
+      </div>
+
+      <div class="factura-importes">
+        <div class="total-fila"><span>Base imponible</span><span>${eur(base)}</span></div>
+        ${ivaPct  !== null && ivaPct  !== undefined ? `<div class="total-fila"><span>IVA ${nCant.format(ivaPct)} % de ${eur(base)}</span><span>${eur(importeIva)}</span></div>` : ""}
+        ${irpfPct !== null && irpfPct !== undefined ? `<div class="total-fila"><span>IRPF ${nCant.format(irpfPct)} % de ${eur(base)}</span><span>-${eur(importeIrpf)}</span></div>` : ""}
+        <div class="factura-total-final">Total: ${eur(total)}</div>
+      </div>
+    </div>
+  </div>`;
+}
+
+// Junta lo que hay en pantalla en el formato que espera dibujarFactura().
+// Devuelve null y avisa si falta algo imprescindible.
+function datosDePantalla({ numero }) {
+  const emisor = state.emisorVersiones.length ? state.emisorVersiones[state.emisorVersiones.length - 1] : null;
+  if (!emisor) { avisarError("Todavía no cargaste tus datos fiscales. Andá a Facturas > Configuración > Mis datos fiscales."); return null; }
+
+  const clienteId = document.getElementById("facturaCliente").value;
+  if (!clienteId) { avisarError("Elegí a quién le facturás."); return null; }
+  const versiones = state.clientesVersiones.filter(v => String(v.cliente_id) === String(clienteId));
+  const cliente = versiones.length ? versiones[versiones.length - 1] : null;
+  if (!cliente) { avisarError("Ese cliente no tiene datos guardados. Abrilo en Clientes, guardalo de nuevo y volvé a intentar."); return null; }
+
+  const utiles = lineas.filter(l => String(l.concepto).trim() !== "" && totalLinea(l) !== 0);
+  if (utiles.length === 0) { avisarError("Cargá al menos una línea con concepto, precio y cantidad."); return null; }
+
+  let metodo = null;
+  if (document.getElementById("facturaMetodoCheck").checked) {
+    const metodoId = document.getElementById("facturaMetodo").value;
+    const vs = state.metodosPagoVersiones.filter(v => String(v.metodo_pago_id) === String(metodoId));
+    metodo = vs.length ? vs[vs.length - 1] : null;
+    if (!metodo) { avisarError("Ese método de pago no tiene datos guardados. Abrilo en Otros, guardalo de nuevo y volvé a intentar."); return null; }
+  }
+
+  return {
+    numero,
+    fechaEmision:     document.getElementById("facturaEmision").value,
+    fechaOperacion:   document.getElementById("facturaOperacion").value,
+    fechaVencimiento: document.getElementById("facturaVencimiento").value,
+    emisor, cliente, metodo,
+    lineas: utiles,
+    ivaPct: ivaElegido(),
+    irpfPct: irpfElegido(),
+    notas: document.getElementById("facturaNotas").value.trim(),
+  };
+}
+
+// "aviso" es el renglón verde de "factura emitida". Va DENTRO del cuadro de
+// la vista previa y no como cartel aparte: un cartel encima taparía
+// justamente la factura que se acaba de emitir y habría que cerrar dos
+// cosas para poder bajarla.
+function abrirPreview(html, aviso) {
+  document.getElementById("facturaPapel").innerHTML = html;
+  const el = document.getElementById("previewAviso");
+  el.textContent = aviso || "";
+  el.style.display = aviso ? "block" : "none";
+  document.getElementById("previewOverlay").classList.add("open");
+}
+
+function cerrarPreview() {
+  document.getElementById("previewOverlay").classList.remove("open");
+}
+
+// ============================================================
+
+export function setupFacturar() {
+  const btnGenerar = document.getElementById("btnGenerarFactura");
+  if (!btnGenerar) return;
+
+  fpEmision     = initFechaPicker("facturaEmision");
+  fpOperacion   = initFechaPicker("facturaOperacion");
+  fpVencimiento = initFechaPicker("facturaVencimiento");
+
+  // Valores de arranque. La emisión es hoy; la operación, el último día del
+  // mes anterior (es lo que Nadia factura: el mes que termino); el
+  // vencimiento, hoy + los días configurados en Otros.
+  const ponerFecha = (fp, id, valor) => {
+    if (fp) fp.setDate(valor, false);
+    else document.getElementById(id).value = valor;
+  };
+  const hoy = fechaHoyISO();
+  ponerFecha(fpEmision, "facturaEmision", hoy);
+  ponerFecha(fpOperacion, "facturaOperacion", ultimoDiaDelMesAnterior());
+  ponerFecha(fpVencimiento, "facturaVencimiento", sumarDias(hoy, state.configuracionFacturas.dias_vencimiento ?? 15));
+
+  document.getElementById("btnAgregarLinea").addEventListener("click", () => {
+    lineas.push({ concepto: "", precio: "", cantidad: "" });
+    dibujarLineas();
+  });
+
+  // Tildar el impuesto habilita su campo y le pone el valor sugerido de
+  // Otros; destildarlo lo deshabilita pero NO lo borra, así volver a
+  // tildarlo no obliga a escribirlo de nuevo.
+  const engancharImpuesto = (idCheck, idPct, claveDefecto, porDefecto) => {
+    const chk = document.getElementById(idCheck);
+    const pct = document.getElementById(idPct);
+    chk.addEventListener("change", () => {
+      pct.disabled = !chk.checked;
+      if (chk.checked && pct.value === "") pct.value = state.configuracionFacturas[claveDefecto] ?? porDefecto;
+      dibujarTotales();
+    });
+    pct.addEventListener("input", dibujarTotales);
+  };
+  engancharImpuesto("facturaIvaCheck", "facturaIvaPct", "iva_defecto", 21);
+  engancharImpuesto("facturaIrpfCheck", "facturaIrpfPct", "irpf_defecto", 15);
+
+  const chkMetodo = document.getElementById("facturaMetodoCheck");
+  chkMetodo.addEventListener("change", () => {
+    document.getElementById("facturaMetodo").disabled = !chkMetodo.checked;
+  });
+
+  // "+ Nuevo" al lado del cliente abre el mismo modal de Clientes. No se
+  // duplica el formulario: cuando se guarda, cargarTodo() repuebla el
+  // combo y el cliente nuevo ya está para elegir.
+  document.getElementById("btnNuevoClienteDesdeFactura").addEventListener("click", () => {
+    const btn = document.getElementById("btnNuevoCliente");
+    if (btn) btn.click();
+  });
+
+  document.getElementById("previewClose").addEventListener("click", cerrarPreview);
+  document.getElementById("previewOverlay").addEventListener("click", (e) => {
+    if (e.target.id === "previewOverlay") cerrarPreview();
+  });
+  document.getElementById("btnImprimirFactura").addEventListener("click", () => window.print());
+
+  document.getElementById("btnPreviewFactura").addEventListener("click", () => {
+    const anio = new Date().getFullYear();
+    const datos = datosDePantalla({ numero: formatoNumero(anio, proximoNumero(anio)) });
+    if (!datos) return;
+    abrirPreview(dibujarFactura(datos));
+  });
+
+  btnGenerar.addEventListener("click", async () => {
+    const anio = new Date().getFullYear();
+    const correlativo = proximoNumero(anio);
+    const numero = formatoNumero(anio, correlativo);
+    const datos = datosDePantalla({ numero });
+    if (!datos) return;
+
+    const { base, importeIva, importeIrpf, total } = calcularImportes(datos.lineas, datos.ivaPct, datos.irpfPct);
+
+    const confirmado = await pedirConfirmacion({
+      titulo: "¿Emitir esta factura?",
+      lineas: [
+        `Va a quedar como <strong>${numero}</strong> a nombre de <strong>${escaparTexto(datos.cliente.nombre_legal)}</strong>, por <strong>${eur(total)}</strong>.`,
+        "Una vez emitida no se puede editar ni borrar, solo anular. Es así a propósito: una factura que se puede cambiar después no sirve como factura.",
+      ],
+      textoSi: "Sí, emitila",
+      textoNo: "No, todavía no",
+    });
+    if (!confirmado) return;
+
+    const cliente = getClient();
+    const { data, error } = await cliente.from("facturas").insert({
+      numero, anio, correlativo,
+      fecha_emision:     datos.fechaEmision,
+      fecha_operacion:   datos.fechaOperacion,
+      fecha_vencimiento: datos.fechaVencimiento,
+      cliente_version_id: datos.cliente.id,
+      emisor_version_id:  datos.emisor.id,
+      metodo_pago_version_id: datos.metodo ? datos.metodo.id : null,
+      iva_pct: datos.ivaPct, irpf_pct: datos.irpfPct,
+      base_imponible: base, importe_iva: importeIva, importe_irpf: importeIrpf, total,
+      notas: datos.notas || null,
+    }).select();
+
+    if (error) {
+      // El unique(anio, correlativo) salta si de alguna forma se repitio el
+      // numero. Decirlo en castellano y no con el error de Postgres.
+      if (/duplicate key|unique/i.test(error.message || "")) {
+        avisarError("Ese número de factura ya existe. Recargá la página y volvé a intentar: se va a tomar el siguiente.", "Número repetido");
+      } else {
+        avisarError("No se pudo emitir la factura: " + error.message);
+      }
+      return;
+    }
+
+    const facturaId = data && data[0] && data[0].id;
+    const { error: errorLineas } = await cliente.from("facturas_lineas").insert(
+      datos.lineas.map((l, i) => ({
+        factura_id: facturaId,
+        orden: i,
+        concepto: String(l.concepto).trim(),
+        precio_unitario: Number(String(l.precio).replace(",", ".")),
+        cantidad: Number(String(l.cantidad).replace(",", ".")),
+        total: totalLinea(l),
+      }))
+    );
+    if (errorLineas) {
+      avisarError(
+        "La factura " + numero + " se creó pero sus líneas no se guardaron: " + errorLineas.message +
+        " Anotá el número y avisá, porque quedó incompleta.",
+        "Se guardó a medias"
+      );
+      await cargarTodo();
+      return;
+    }
+
+    // La pantalla se deja limpia para la próxima, pero antes se muestra la
+    // factura recién emitida: lo primero que se quiere hacer después de
+    // emitir es bajarla.
+    lineas = [{ concepto: "", precio: "", cantidad: "" }];
+    document.getElementById("facturaNotas").value = "";
+    document.getElementById("facturaCliente").value = "";
+    await cargarTodo();
+    abrirPreview(dibujarFactura(datos), "Factura " + numero + " emitida. Ya podés descargarla.");
+  });
+}
