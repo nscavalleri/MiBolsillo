@@ -1391,18 +1391,31 @@ table.emitidas-tabla th:nth-child(4), table.emitidas-tabla td.emitidas-total { t
    "Vencida" no es un estado que se pueda elegir — se calcula — así que el
    cartel puede decir algo que no está en la lista. */
 .emitidas-estado { white-space: nowrap; }
-.estado-chip {
-  display: inline-block; padding: 2px 9px; border-radius: 999px;
-  font-size: 12px; font-weight: 700; white-space: nowrap;
+/* Un solo control: el <select> hace de cartel y de selector a la vez. Lleva
+   el color del estado para que se lea de un vistazo sin tener que entrar a
+   leer la palabra. */
+.estado-select {
+  margin: 0; padding: 3px 6px; font-size: 12px; font-weight: 700;
+  width: auto; border-radius: 999px; border: 1px solid transparent;
+  cursor: pointer;
 }
 .estado-pendiente { background: #eef0f3; color: var(--muted); }
-.estado-vencida   { background: #fef2f2; color: #991b1b; }
+.estado-vencida   { background: #fef2f2; color: #991b1b; border-color: #fca5a5; }
 .estado-pagada    { background: #e8f8ea; color: #1d6b2b; }
-.estado-anulada   { background: #eef0f3; color: var(--muted); text-decoration: line-through; }
-.estado-select {
-  margin: 4px 0 0; padding: 2px 4px; font-size: 12px;
-  width: auto; display: block;
-}
+.estado-anulada   { background: #eef0f3; color: var(--muted); }
+/* Las opciones del desplegable van en negro sobre blanco: heredar el color
+   del estado las haría ilegibles (gris claro sobre gris claro). */
+.estado-select option { background: #fff; color: var(--text); font-weight: 400; }
 /* Una factura anulada se ve apagada en toda la fila, para que no se
    confunda de un vistazo con una vigente. */
 tr.factura-anulada td { opacity: .55; }
+
+/* Tildar varias facturas para bajarlas juntas. */
+.emitidas-header-derecha { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.emitidas-tilde { width: 1%; white-space: nowrap; text-align: center; }
+.emitidas-tilde input { width: auto; margin: 0; }
+
+/* Cuando se bajan varias de una, cada factura arranca en su propia hoja. */
+@media print {
+  .factura-papel + .factura-papel { break-before: page; page-break-before: always; }
+}

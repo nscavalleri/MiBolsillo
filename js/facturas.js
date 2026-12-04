@@ -499,6 +499,8 @@ export function setupFacturar() {
     if (btn) btn.click();
   });
 
+  document.getElementById("btnLimpiarFactura").addEventListener("click", limpiarFormulario);
+
   document.getElementById("previewClose").addEventListener("click", cerrarPreview);
   document.getElementById("previewOverlay").addEventListener("click", (e) => {
     if (e.target.id === "previewOverlay") cerrarPreview();
@@ -582,9 +584,7 @@ export function setupFacturar() {
     // La pantalla se deja limpia para la próxima, pero antes se muestra la
     // factura recién emitida: lo primero que se quiere hacer después de
     // emitir es bajarla.
-    lineas = [{ concepto: "", precio: "", cantidad: "" }];
-    document.getElementById("facturaNotas").value = "";
-    document.getElementById("facturaCliente").value = "";
+    limpiarFormulario();
     await cargarTodo();
     abrirPreview(dibujarFactura(datos), "Factura " + numero + " emitida. Ya podés descargarla.");
   });
@@ -600,6 +600,51 @@ export function setupFacturar() {
 // Lo que se copia es lo que Nadia no quiere volver a tipear todos los
 // meses: cliente, moneda, líneas, IVA, IRPF, notas y método de pago.
 // ============================================================
+
+// Deja el formulario como recién entrada: sin cliente, sin líneas, sin
+// notas, con la moneda y los porcentajes por defecto de Otros y las fechas
+// recalculadas. Lo usa el botón "Limpiar" y también se llama después de
+// emitir, así los dos caminos dejan la pantalla exactamente igual.
+export function limpiarFormulario() {
+  lineas = [{ concepto: "", precio: "", cantidad: "" }];
+
+  const sel = document.getElementById("facturaCliente");
+  if (sel) sel.value = "";
+  document.getElementById("facturaNotas").value = "";
+
+  const chkIva = document.getElementById("facturaIvaCheck");
+  const inputIva = document.getElementById("facturaIvaPct");
+  chkIva.checked = false; inputIva.disabled = true;
+  inputIva.value = state.configuracionFacturas.iva_defecto ?? 21;
+
+  const chkIrpf = document.getElementById("facturaIrpfCheck");
+  const inputIrpf = document.getElementById("facturaIrpfPct");
+  chkIrpf.checked = false; inputIrpf.disabled = true;
+  inputIrpf.value = state.configuracionFacturas.irpf_defecto ?? 15;
+
+  const chkMetodo = document.getElementById("facturaMetodoCheck");
+  chkMetodo.checked = false;
+  document.getElementById("facturaMetodo").disabled = true;
+
+  // La moneda vuelve a la de por defecto: se vacía primero para que
+  // poblarMonedas() no conserve la que estaba elegida.
+  const selMoneda = document.getElementById("facturaMoneda");
+  if (selMoneda) selMoneda.value = "";
+  poblarMonedas();
+  poblarMetodos();
+
+  const hoy = fechaHoyISO();
+  const ponerFecha = (fp, id, valor) => {
+    if (fp) fp.setDate(valor, false);
+    else document.getElementById(id).value = valor;
+  };
+  ponerFecha(fpEmision, "facturaEmision", hoy);
+  ponerFecha(fpOperacion, "facturaOperacion", ultimoDiaDelMesAnterior());
+  ponerFecha(fpVencimiento, "facturaVencimiento", sumarDias(hoy, state.configuracionFacturas.dias_vencimiento ?? 15));
+
+  dibujarLineas();
+  dibujarTotales();
+}
 
 export function precargarDesdeFactura(datosPrecarga) {
   const { clienteId, monedaId, metodoPagoId, lineas: lns, ivaPct, irpfPct, notas } = datosPrecarga;

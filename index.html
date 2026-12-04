@@ -451,6 +451,7 @@ Falta conectar la base de datos: completá SUPABASE_URL y SUPABASE_ANON_KEY en c
 <textarea id="facturaNotas" rows="4" placeholder="Lo que quieras que salga al pie de la factura"></textarea>
 
 <div class="factura-botones">
+<button type="button" class="secondary" id="btnLimpiarFactura" title="Vaciar el formulario y volver a los valores por defecto">Limpiar</button>
 <button type="button" class="secondary" id="btnPreviewFactura">Vista previa</button>
 <button type="button" class="primary" id="btnGenerarFactura">Generar factura</button>
 </div>
@@ -489,7 +490,10 @@ Falta conectar la base de datos: completá SUPABASE_URL y SUPABASE_ANON_KEY en c
 <div class="card card-ancho">
 <div class="conciliacion-header">
 <h3 style="margin-top:0;">Facturas emitidas</h3>
+<div class="emitidas-header-derecha">
 <span class="conciliacion-resumen" id="resumenEmitidas"></span>
+<button type="button" class="primary btn-angosto" id="btnBajarSeleccionadas" style="display:none;"></button>
+</div>
 </div>
 <div id="listaEmitidas"></div>
 </div>

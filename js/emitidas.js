@@ -48,13 +48,24 @@ export function estadoVisible(f) {
   return estado;
 }
 
-const ETIQUETA_ESTADO = {
-  pendiente: "Pendiente", vencida: "Vencida", pagada: "Pagada", anulada: "Anulada",
-};
+// El estado se muestra y se cambia con UN SOLO control: el <select> de
+// cada fila, pintado del color que le toca. Antes había además un cartelito
+// al lado y decía lo mismo dos veces.
+//
+// "Vencida" no es una opción elegible (se calcula), así que cuando
+// corresponde se agrega como una opción más, marcada y deshabilitada: el
+// select muestra "Vencida" y la lista desplegable sigue ofreciendo los tres
+// estados que sí se pueden elegir.
 
 const nImporte = new Intl.NumberFormat("es-ES", {
   minimumFractionDigits: 2, maximumFractionDigits: 2, useGrouping: "always",
 });
+
+// Facturas tildadas para bajar juntas. Vive acá y no en state.js porque es
+// de esta visita nomás: no tiene sentido recordar entre sesiones qué
+// facturas habías tildado. Se mantiene entre renders (cargarTodo() vuelve a
+// dibujar la tabla) para no perder lo tildado al cambiar un estado.
+const seleccionadas = new Set();
 
 function fechaLegible(iso) {
   if (!iso) return "";
@@ -105,7 +116,11 @@ function armarDatos(f) {
   };
 }
 
-function abrirFactura(f, imprimir) {
+// Una sola factura se ABRE nomás: el botón "Descargar" ya está arriba de la
+// vista previa, así que un segundo botón de descargar en cada fila decía lo
+// mismo dos veces. Bajar VARIAS de una sí tiene su propio camino
+// (bajarSeleccionadas), porque ahí no hay dónde tocar después.
+function abrirFactura(f) {
   const datos = armarDatos(f);
   if (!datos) {
     avisar(
@@ -120,10 +135,43 @@ function abrirFactura(f, imprimir) {
   aviso.textContent = "";
   aviso.style.display = "none";
   document.getElementById("previewOverlay").classList.add("open");
-  // "Descargar" abre directamente el diálogo del navegador; "Ver" solo
-  // muestra. Se espera un instante a que el modal termine de dibujarse,
-  // porque window.print() congela la página en el estado en que está.
-  if (imprimir) setTimeout(() => window.print(), 300);
+}
+
+// Varias facturas en UN solo PDF, una por página. No hace falta ninguna
+// librería: se dibujan todas seguidas dentro del mismo cuadro y el CSS de
+// impresión mete un salto de página entre una y la siguiente. El navegador
+// hace el resto cuando se elige "Guardar como PDF".
+function bajarSeleccionadas() {
+  const elegidas = state.facturas
+    .filter(f => seleccionadas.has(String(f.id)))
+    .sort((a, b) => Number(a.anio) - Number(b.anio) || Number(a.correlativo) - Number(b.correlativo));
+
+  const partes = [];
+  const fallaron = [];
+  elegidas.forEach(f => {
+    const datos = armarDatos(f);
+    if (datos) partes.push(dibujarFactura(datos));
+    else fallaron.push(f.numero);
+  });
+
+  if (partes.length === 0) {
+    avisarError("No se pudo armar ninguna de las facturas tildadas.", "Falta información");
+    return;
+  }
+
+  document.getElementById("facturaPapel").innerHTML = partes.join("");
+  const aviso = document.getElementById("previewAviso");
+  // Si alguna no se pudo armar se dice cuál, en vez de bajar un PDF al que
+  // le falta una factura sin avisar.
+  if (fallaron.length) {
+    aviso.textContent = "No se pudieron armar estas facturas y quedaron afuera: " + fallaron.join(", ") + ".";
+    aviso.style.display = "block";
+  } else {
+    aviso.textContent = partes.length + " facturas, una por página.";
+    aviso.style.display = "block";
+  }
+  document.getElementById("previewOverlay").classList.add("open");
+  setTimeout(() => window.print(), 300);
 }
 
 // ============================================================
@@ -222,6 +270,7 @@ export function renderEmitidas() {
   el.innerHTML = `
     <div class="pivot-wrap"><table class="pivot emitidas-tabla">
       <thead><tr>
+        <th class="emitidas-tilde"><input type="checkbox" id="tildarTodasFacturas" title="Tildar todas las de la lista" /></th>
         <th>Número</th><th>Cliente</th><th>Emisión</th><th>Total</th><th>Estado</th><th></th>
       </tr></thead>
       <tbody>${lista.map(f => {
@@ -232,19 +281,21 @@ export function renderEmitidas() {
         const vis = estadoVisible(f);
         return `
         <tr class="${vis === "anulada" ? "factura-anulada" : ""}">
+          <td class="emitidas-tilde"><input type="checkbox" data-tildar-factura="${f.id}" ${seleccionadas.has(String(f.id)) ? "checked" : ""} /></td>
           <td class="emitidas-numero">${escaparTexto(f.numero)}</td>
           <td class="emitidas-cliente">${escaparTexto(nombre)}</td>
           <td class="emitidas-fecha">${fechaLegible(f.fecha_emision)}</td>
           <td class="emitidas-total">${escaparTexto(total)}</td>
           <td class="emitidas-estado">
-            <span class="estado-chip estado-${vis}">${ETIQUETA_ESTADO[vis]}</span>
-            <select class="estado-select" data-estado-factura="${f.id}" title="Cambiar el estado">
-              ${ESTADOS.map(([v, t]) => `<option value="${v}" ${(f.estado || "pendiente") === v ? "selected" : ""}>${t}</option>`).join("")}
+            <select class="estado-select estado-${vis}" data-estado-factura="${f.id}" title="Cambiar el estado">
+              ${vis === "vencida" ? `<option value="vencida" selected disabled>Vencida</option>` : ""}
+              ${ESTADOS.map(([v, t]) =>
+                `<option value="${v}" ${vis !== "vencida" && (f.estado || "pendiente") === v ? "selected" : ""}>${t}</option>`
+              ).join("")}
             </select>
           </td>
           <td class="emitidas-acciones">
             <button class="icon-btn" data-ver-factura="${f.id}" title="Ver">👁</button>
-            <button class="icon-btn" data-bajar-factura="${f.id}" title="Descargar">⬇</button>
             <button class="icon-btn" data-rectificar-factura="${f.id}" title="Rectificar">✎</button>
             <button class="icon-btn" data-repetir-factura="${f.id}" title="Repetir: crear una factura nueva con estos mismos datos">⧉</button>
           </td>
@@ -254,11 +305,54 @@ export function renderEmitidas() {
 
   const buscar = id => state.facturas.find(f => String(f.id) === String(id));
 
-  el.querySelectorAll("[data-ver-factura]").forEach(btn => {
-    btn.addEventListener("click", () => abrirFactura(buscar(btn.dataset.verFactura), false));
+  // --- tildar para bajar varias juntas ---
+  const idsVisibles = lista.map(f => String(f.id));
+
+  function refrescarSeleccion() {
+    const tildadasVisibles = idsVisibles.filter(id => seleccionadas.has(id));
+    const maestro = document.getElementById("tildarTodasFacturas");
+    if (maestro) {
+      maestro.checked = tildadasVisibles.length > 0 && tildadasVisibles.length === idsVisibles.length;
+      // Tri-estado, igual que el "Todos" de los demás checkboxes de la app.
+      maestro.indeterminate = tildadasVisibles.length > 0 && tildadasVisibles.length < idsVisibles.length;
+    }
+    const btn = document.getElementById("btnBajarSeleccionadas");
+    if (btn) {
+      btn.style.display = tildadasVisibles.length > 0 ? "inline-block" : "none";
+      btn.textContent = tildadasVisibles.length === 1
+        ? "Descargar la tildada"
+        : `Descargar las ${tildadasVisibles.length} tildadas`;
+    }
+  }
+
+  el.querySelectorAll("[data-tildar-factura]").forEach(chk => {
+    chk.addEventListener("change", () => {
+      const id = String(chk.dataset.tildarFactura);
+      if (chk.checked) seleccionadas.add(id); else seleccionadas.delete(id);
+      refrescarSeleccion();
+    });
   });
-  el.querySelectorAll("[data-bajar-factura]").forEach(btn => {
-    btn.addEventListener("click", () => abrirFactura(buscar(btn.dataset.bajarFactura), true));
+
+  const maestro = document.getElementById("tildarTodasFacturas");
+  if (maestro) {
+    maestro.addEventListener("change", () => {
+      // El maestro actúa solo sobre lo que se está viendo: si hay un filtro
+      // puesto, no tilda facturas que no están en pantalla.
+      idsVisibles.forEach(id => { if (maestro.checked) seleccionadas.add(id); else seleccionadas.delete(id); });
+      el.querySelectorAll("[data-tildar-factura]").forEach(c => { c.checked = maestro.checked; });
+      refrescarSeleccion();
+    });
+  }
+
+  const btnBajar = document.getElementById("btnBajarSeleccionadas");
+  if (btnBajar && !btnBajar.dataset.listo) {
+    btnBajar.dataset.listo = "1";
+    btnBajar.addEventListener("click", bajarSeleccionadas);
+  }
+  refrescarSeleccion();
+
+  el.querySelectorAll("[data-ver-factura]").forEach(btn => {
+    btn.addEventListener("click", () => abrirFactura(buscar(btn.dataset.verFactura)));
   });
 
   // Rectificar todavía no se implementó. El botón está para que se vea que
