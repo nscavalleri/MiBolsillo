@@ -18,6 +18,8 @@ import { dibujarFactura, precargarDesdeFactura, simboloDeMoneda } from './factur
 import { nombreCliente, escaparTexto } from './facturas-config.js';
 import { avisar, avisarError } from './aviso-modal.js';
 import { pedirConfirmacion } from './confirmar-modal.js';
+import { pedirEleccion } from './elegir-modal.js';
+import { nombreArchivo, imprimirConNombre, bajarZipDeFacturas } from './factura-descarga.js';
 
 // ============================================================
 // ESTADO
@@ -116,6 +118,20 @@ function armarDatos(f) {
   };
 }
 
+// "20261204 - 20260012 - Afternow": la fecha de emisión, el número de
+// factura y a quién se le facturó. Para
+// el nombre se usa el nombre de HOY del cliente (el comercial si tiene) y
+// no la versión vieja: es una etiqueta para encontrar el archivo, no un
+// dato de la factura. Lo que se imprime adentro sigue saliendo de la
+// versión guardada.
+function nombreDeArchivo(f) {
+  // La factura no apunta al cliente sino a la VERSIÓN de sus datos, así que
+  // hay que dar ese rodeo para llegar a la ficha de hoy.
+  const version = state.clientesVersiones.find(v => String(v.id) === String(f.cliente_version_id));
+  const ficha = version && state.clientes.find(c => String(c.id) === String(version.cliente_id));
+  return nombreArchivo(f.fecha_emision, f.numero, nombreCliente(ficha) || (version && version.nombre_legal));
+}
+
 // Una sola factura se ABRE nomás: el botón "Descargar" ya está arriba de la
 // vista previa, así que un segundo botón de descargar en cada fila decía lo
 // mismo dos veces. Bajar VARIAS de una sí tiene su propio camino
@@ -130,48 +146,123 @@ function abrirFactura(f) {
     );
     return;
   }
-  document.getElementById("facturaPapel").innerHTML = dibujarFactura(datos);
+  const papel = document.getElementById("facturaPapel");
+  papel.innerHTML = dibujarFactura(datos);
+  // Lo lee el botón "Descargar" de arriba de la vista previa para sugerirle
+  // el nombre al navegador (ver imprimirConNombre en factura-descarga.js).
+  papel.dataset.nombre = nombreDeArchivo(f);
   const aviso = document.getElementById("previewAviso");
   aviso.textContent = "";
   aviso.style.display = "none";
   document.getElementById("previewOverlay").classList.add("open");
 }
 
-// Varias facturas en UN solo PDF, una por página. No hace falta ninguna
-// librería: se dibujan todas seguidas dentro del mismo cuadro y el CSS de
-// impresión mete un salto de página entre una y la siguiente. El navegador
-// hace el resto cuando se elige "Guardar como PDF".
-function bajarSeleccionadas() {
-  const elegidas = state.facturas
-    .filter(f => seleccionadas.has(String(f.id)))
-    .sort((a, b) => Number(a.anio) - Number(b.anio) || Number(a.correlativo) - Number(b.correlativo));
+// Bajar varias facturas de una: dos caminos y los elige Nadia, porque cada
+// uno tiene su contra y no hay uno que gane siempre (ver la cabecera de
+// js/factura-descarga.js).
+//
+//   TEXTO -> un solo archivo con todas, una por página. Letras de verdad
+//            (se busca, se copia, un lector automático la lee) y liviano,
+//            pero el navegador no deja partirlo en archivos sueltos.
+//   FOTO  -> un ZIP con un archivo por factura, cada uno con su nombre.
+//            Es una imagen: no se busca ni se copia y pesa el doble.
+//
+// Con UNA sola tildada no se pregunta nada: va por texto, que es el mejor
+// de los dos, y ahí no hay nada que repartir.
 
-  const partes = [];
+function armarParaBajar(elegidas) {
+  const listas = [];
   const fallaron = [];
   elegidas.forEach(f => {
     const datos = armarDatos(f);
-    if (datos) partes.push(dibujarFactura(datos));
+    if (datos) listas.push({ factura: f, nombre: nombreDeArchivo(f), html: dibujarFactura(datos) });
     else fallaron.push(f.numero);
   });
+  return { listas, fallaron };
+}
 
-  if (partes.length === 0) {
-    avisarError("No se pudo armar ninguna de las facturas tildadas.", "Falta información");
-    return;
-  }
+// Camino TEXTO: se dibujan todas seguidas dentro del mismo cuadro y el CSS
+// de impresión mete un salto de página entre una y la siguiente. El
+// navegador hace el resto cuando se elige "Guardar como PDF".
+function bajarEnUnArchivo(listas, fallaron) {
+  const papel = document.getElementById("facturaPapel");
+  papel.innerHTML = listas.map(l => l.html).join("");
+  papel.dataset.nombre = listas.length === 1 ? listas[0].nombre : "Facturas";
 
-  document.getElementById("facturaPapel").innerHTML = partes.join("");
   const aviso = document.getElementById("previewAviso");
   // Si alguna no se pudo armar se dice cuál, en vez de bajar un PDF al que
   // le falta una factura sin avisar.
   if (fallaron.length) {
     aviso.textContent = "No se pudieron armar estas facturas y quedaron afuera: " + fallaron.join(", ") + ".";
-    aviso.style.display = "block";
+  } else if (listas.length > 1) {
+    aviso.textContent = listas.length + " facturas, una por página.";
   } else {
-    aviso.textContent = partes.length + " facturas, una por página.";
-    aviso.style.display = "block";
+    aviso.textContent = "";
   }
+  aviso.style.display = aviso.textContent ? "block" : "none";
+
   document.getElementById("previewOverlay").classList.add("open");
-  setTimeout(() => window.print(), 300);
+  setTimeout(() => imprimirConNombre(papel.dataset.nombre), 300);
+}
+
+// Camino FOTO: fotografiar veinte facturas tarda unos segundos, así que
+// mientras tanto el botón cuenta por dónde va y queda deshabilitado. Si no,
+// parece que la app se colgó y se termina tocando el botón dos veces.
+async function bajarEnArchivosSeparados(listas, fallaron) {
+  const boton = document.getElementById("btnBajarSeleccionadas");
+  const textoOriginal = boton ? boton.textContent : "";
+  const avisarAvance = (hechas, total) => {
+    if (boton) boton.textContent = "Generando " + Math.min(hechas + 1, total) + " de " + total + "...";
+  };
+  if (boton) boton.disabled = true;
+  try {
+    await bajarZipDeFacturas(listas, "Facturas.zip", avisarAvance);
+    if (fallaron.length) {
+      avisar(
+        "El ZIP se bajó, pero estas facturas no se pudieron armar y quedaron afuera: " + fallaron.join(", ") + ".",
+        "Falta información"
+      );
+    }
+  } catch (e) {
+    avisarError(e.message || "No se pudieron generar los archivos.", "No se pudo bajar");
+  } finally {
+    if (boton) { boton.disabled = false; boton.textContent = textoOriginal; }
+  }
+}
+
+async function bajarSeleccionadas() {
+  const elegidas = state.facturas
+    .filter(f => seleccionadas.has(String(f.id)))
+    .sort((a, b) => Number(a.anio) - Number(b.anio) || Number(a.correlativo) - Number(b.correlativo));
+
+  const { listas, fallaron } = armarParaBajar(elegidas);
+  if (listas.length === 0) {
+    avisarError("No se pudo armar ninguna de las facturas tildadas.", "Falta información");
+    return;
+  }
+
+  if (listas.length === 1) { bajarEnUnArchivo(listas, fallaron); return; }
+
+  const modo = await pedirEleccion({
+    titulo: "¿Cómo querés bajar las " + listas.length + " facturas?",
+    bajada: "Las dos opciones bajan las mismas facturas; cambia en qué formato quedan.",
+    opciones: [
+      {
+        id: "texto",
+        titulo: "Todas en un archivo",
+        detalle: "Un solo PDF con las " + listas.length + " facturas, una por página. Queda en modo texto: se puede buscar y copiar lo que dice adentro, y pesa poco. Lo guarda el navegador, así que el nombre lo elegís vos al guardarlo.",
+      },
+      {
+        id: "foto",
+        titulo: "Un archivo por factura",
+        detalle: "Un ZIP con " + listas.length + " PDF adentro, cada uno llamado \"" + listas[0].nombre + "\". Cada factura queda como una foto: se ve igual, pero no se puede buscar ni copiar el texto, y pesa alrededor del doble.",
+      },
+    ],
+  });
+  if (!modo) return;
+
+  if (modo === "texto") bajarEnUnArchivo(listas, fallaron);
+  else await bajarEnArchivosSeparados(listas, fallaron);
 }
 
 // ============================================================

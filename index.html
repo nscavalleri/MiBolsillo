@@ -15,6 +15,10 @@
      bloquean en silencio (lo que le pasó a Nadia con los diez tildados:
      solo bajó el primero, sin ningún aviso). -->
 <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
+<!-- html2canvas: le saca una foto a la factura para poder bajar varias en
+     archivos separados (ver js/factura-descarga.js). No se usa para nada
+     más: la vista previa y la impresión normal no la necesitan. -->
+<script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script>
 <!-- flatpickr: selector de fecha de los campos "Fecha" (Agregar/Editar
      movimiento y Cambio de moneda — ver js/fecha-picker.js), en vez del
      <input type="date"> nativo del navegador. El nativo mostraba los
@@ -1140,6 +1144,18 @@ Falta conectar la base de datos: completá SUPABASE_URL y SUPABASE_ANON_KEY en c
 
 <!-- MODAL: "¿estás de acuerdo?" con el formato de la app, en vez del cartel
      gris del navegador. Lo llena confirmar-modal.js. -->
+<!-- MODAL: elegir entre dos caminos cuando cada uno tiene su contra y hay
+     que explicarla (hoy: bajar varias facturas en un archivo o en varios).
+     Lo llena js/elegir-modal.js. -->
+<div class="modal-overlay" id="elegirOverlay">
+<div class="modal-box">
+<button class="modal-close" id="elegirClose" type="button">✕</button>
+<h3 id="elegirTitulo"></h3>
+<p id="elegirBajada" class="elegir-bajada"></p>
+<div id="elegirOpciones" class="elegir-opciones"></div>
+</div>
+</div>
+
 <div class="modal-overlay" id="confirmarOverlay">
 <div class="modal-box">
 <button class="modal-close" id="confirmarClose" type="button">✕</button>

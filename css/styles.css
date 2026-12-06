@@ -1419,3 +1419,21 @@ tr.factura-anulada td { opacity: .55; }
 @media print {
   .factura-papel + .factura-papel { break-before: page; page-break-before: always; }
 }
+
+/* Modal de "elegí cómo" (js/elegir-modal.js): cada opción es un botón
+   grande con el título arriba y, abajo y en chico, la contra de elegir ese
+   camino. La contra va escrita en el botón y no en un párrafo aparte para
+   que se lea justo donde se decide. */
+.elegir-bajada { margin: 0 0 14px; color: var(--muted); font-size: 14px; }
+.elegir-opciones { display: flex; flex-direction: column; gap: 10px; }
+button.elegir-opcion {
+  display: block; width: 100%; text-align: left; cursor: pointer;
+  background: var(--card); color: var(--text);
+  border: 1px solid var(--border); border-radius: 12px;
+  padding: 12px 14px; font: inherit;
+}
+button.elegir-opcion:hover, button.elegir-opcion:focus-visible {
+  border-color: var(--accent); background: var(--bg);
+}
+.elegir-opcion-titulo { display: block; font-weight: 700; margin-bottom: 3px; }
+.elegir-opcion-detalle { display: block; font-size: 13px; color: var(--muted); line-height: 1.4; }

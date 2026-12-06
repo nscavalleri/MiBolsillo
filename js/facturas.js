@@ -29,6 +29,7 @@ import { initFechaPicker, fechaHoyISO } from './fecha-picker.js';
 import { avisarError } from './aviso-modal.js';
 import { pedirConfirmacion } from './confirmar-modal.js';
 import { nombreCliente, nombreMetodoPago, escaparTexto, nombreDePais } from './facturas-config.js';
+import { nombreArchivo, imprimirConNombre } from './factura-descarga.js';
 
 // Las lineas de la factura que se esta armando viven solo en memoria hasta
 // que se toca "Generar factura". No se guardan en Supabase a medio hacer:
@@ -424,8 +425,25 @@ function datosDePantalla({ numero }) {
 // la vista previa y no como cartel aparte: un cartel encima taparía
 // justamente la factura que se acaba de emitir y habría que cerrar dos
 // cosas para poder bajarla.
-function abrirPreview(html, aviso) {
-  document.getElementById("facturaPapel").innerHTML = html;
+// "nombre" es el nombre con el que se va a proponer guardar el archivo
+// ("20261204 - Afternow"). Queda anotado en el cuadro y lo lee el botón
+// "Descargar" de arriba; ver imprimirConNombre en js/factura-descarga.js.
+// El nombre del archivo sale de la fecha de emisión, el número y el
+// cliente: por ejemplo "20261204 - 20260012 - Afternow". Se usa el nombre
+// de HOY del cliente (el comercial si tiene, que es el corto) y no el de la
+// versión: el nombre del archivo es una etiqueta para encontrarlo, no un
+// dato de la factura. Lo que se imprime adentro sigue saliendo de la
+// versión guardada.
+function nombreDeEstaFactura(datos) {
+  const version = datos.cliente || {};
+  const ficha = state.clientes.find(c => String(c.id) === String(version.cliente_id));
+  return nombreArchivo(datos.fechaEmision, datos.numero, nombreCliente(ficha) || version.nombre_legal);
+}
+
+function abrirPreview(html, aviso, nombre) {
+  const papel = document.getElementById("facturaPapel");
+  papel.innerHTML = html;
+  papel.dataset.nombre = nombre || "Factura";
   const el = document.getElementById("previewAviso");
   el.textContent = aviso || "";
   el.style.display = aviso ? "block" : "none";
@@ -505,13 +523,15 @@ export function setupFacturar() {
   document.getElementById("previewOverlay").addEventListener("click", (e) => {
     if (e.target.id === "previewOverlay") cerrarPreview();
   });
-  document.getElementById("btnImprimirFactura").addEventListener("click", () => window.print());
+  document.getElementById("btnImprimirFactura").addEventListener("click", () => {
+    imprimirConNombre(document.getElementById("facturaPapel").dataset.nombre);
+  });
 
   document.getElementById("btnPreviewFactura").addEventListener("click", () => {
     const anio = new Date().getFullYear();
     const datos = datosDePantalla({ numero: formatoNumero(anio, proximoNumero(anio)) });
     if (!datos) return;
-    abrirPreview(dibujarFactura(datos));
+    abrirPreview(dibujarFactura(datos), null, nombreDeEstaFactura(datos));
   });
 
   btnGenerar.addEventListener("click", async () => {
@@ -586,7 +606,7 @@ export function setupFacturar() {
     // emitir es bajarla.
     limpiarFormulario();
     await cargarTodo();
-    abrirPreview(dibujarFactura(datos), "Factura " + numero + " emitida. Ya podés descargarla.");
+    abrirPreview(dibujarFactura(datos), "Factura " + numero + " emitida. Ya podés descargarla.", nombreDeEstaFactura(datos));
   });
 }
 
