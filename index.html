@@ -396,8 +396,17 @@ Falta conectar la base de datos: completá SUPABASE_URL y SUPABASE_ANON_KEY en c
 <div id="facturassub-facturar">
 <div class="card card-ancho">
 <div class="conciliacion-header">
-<h3 style="margin-top:0;">Nueva factura</h3>
+<h3 style="margin-top:0;" id="tituloFacturar">Nueva factura</h3>
 <span class="factura-numero" id="facturaNumero"></span>
+</div>
+
+<div class="rectificando-banner" id="rectificandoBanner" style="display:none;">
+<div class="rectificando-texto">
+<strong>Estás rectificando la factura <span id="rectificandoNumero"></span>.</strong>
+Está todo precargado: cambiá lo que haga falta. Al emitir, esta factura nueva reemplaza a la otra y la otra queda anulada.
+Hasta que confirmes no se anula nada, y si cancelás todo queda como estaba.
+</div>
+<button type="button" class="secondary" id="btnCancelarRectificacion">Cancelar la rectificación</button>
 </div>
 
 <div class="factura-fechas">
@@ -1153,6 +1162,40 @@ Falta conectar la base de datos: completá SUPABASE_URL y SUPABASE_ANON_KEY en c
 <h3 id="elegirTitulo"></h3>
 <p id="elegirBajada" class="elegir-bajada"></p>
 <div id="elegirOpciones" class="elegir-opciones"></div>
+</div>
+</div>
+
+<!-- MODAL: cobro de una factura (Facturas > Emitidas, al pasarla a
+     "Pagada"). Ofrece registrar el ingreso en Gastos > Movimientos con todo
+     sugerido y editable. La moneda es siempre la de la factura, por eso es de
+     solo lectura. Lo llena js/cobro-modal.js. -->
+<div class="modal-overlay" id="cobroOverlay">
+<div class="modal-box">
+<button class="modal-close" id="cobroClose" type="button" title="Cancelar: la factura no cambia">✕</button>
+<h3>Factura pagada: ¿registrás el ingreso?</h3>
+<p class="cobro-resumen" id="cobroResumen"></p>
+<form id="formCobro">
+<label for="cobroFechaVisible">Fecha</label>
+<input type="text" id="cobroFecha" required />
+
+<label for="cobroConcepto">Concepto</label>
+<select id="cobroConcepto" required></select>
+
+<label for="cobroMonto">Cantidad</label>
+<input type="number" id="cobroMonto" step="0.01" min="0.01" placeholder="0.00" required />
+
+<label for="cobroDescripcion">Descripción (opcional)</label>
+<input type="text" id="cobroDescripcion" />
+
+<label for="cobroMoneda">Moneda (la de la factura)</label>
+<input type="text" id="cobroMoneda" readonly tabindex="-1" />
+
+<label for="cobroOrigen">Origen (cuenta)</label>
+<select id="cobroOrigen" required></select>
+
+<button type="submit" class="primary" id="cobroRegistrar">Sí, registrar el ingreso</button>
+<button type="button" class="secondary" id="cobroSolo">No, solo marcarla como pagada</button>
+</form>
 </div>
 </div>
 

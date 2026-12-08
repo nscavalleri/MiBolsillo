@@ -28,6 +28,7 @@ import { cargarTodo } from './data-service.js';
 import { initFechaPicker, fechaHoyISO } from './fecha-picker.js';
 import { avisarError } from './aviso-modal.js';
 import { pedirConfirmacion } from './confirmar-modal.js';
+import { pedirEleccion } from './elegir-modal.js';
 import { nombreCliente, nombreMetodoPago, escaparTexto, nombreDePais } from './facturas-config.js';
 import { nombreArchivo, imprimirConNombre } from './factura-descarga.js';
 
@@ -36,6 +37,14 @@ import { nombreArchivo, imprimirConNombre } from './factura-descarga.js';
 // una factura a medias no es una factura.
 let lineas = [{ concepto: "", precio: "", cantidad: "" }];
 let fpEmision = null, fpOperacion = null, fpVencimiento = null;
+
+// Si no es null, el formulario está armando una RECTIFICACIÓN: una factura
+// nueva que reemplaza a otra. { id, numero } son los de la factura que se
+// rectifica. Mientras tanto la vieja NO se toca: se anula recién cuando se
+// confirma la emisión de la nueva, y las dos cosas pasan juntas en la base
+// (función rectificar_factura, Claude outputs/facturas-rectificar.sql). Si
+// se cancela, se sale de este modo y no cambió nada.
+let rectificando = null;
 
 // ============================================================
 // NUMERACION
@@ -46,6 +55,11 @@ let fpEmision = null, fpOperacion = null, fpVencimiento = null;
 // El numero se calcula al GENERAR, no al abrir la pantalla: si se calculara
 // antes y se dejara la pantalla abierta, dos facturas podrian salir con el
 // mismo numero. Igual la base tiene unique(anio, correlativo) como red.
+//
+// Desde la entrada 64 el numero DEFINITIVO lo asigna la base al emitir (la
+// funcion emitir_factura). Esta cuenta, hecha con lo que el navegador tiene
+// cargado, solo sirve para mostrar el numero en la vista previa y en el
+// cuadro de "¿Emitir esta factura?".
 // ============================================================
 
 function proximoNumero(anio) {
@@ -282,6 +296,7 @@ export function renderFacturar() {
   poblarMetodos();
   dibujarLineas();
   dibujarTotales();
+  pintarModoRectificacion();
 
   // Los porcentajes sugeridos salen de Otros, pero solo se pisan si el
   // campo está vacío o deshabilitado: si Nadia puso un 10% a mano para esta
@@ -290,6 +305,25 @@ export function renderFacturar() {
   const irpf = document.getElementById("facturaIrpfPct");
   if (iva && iva.disabled) iva.value = state.configuracionFacturas.iva_defecto ?? 21;
   if (irpf && irpf.disabled) irpf.value = state.configuracionFacturas.irpf_defecto ?? 15;
+}
+
+// Muestra u oculta el aviso de "estás rectificando…" y ajusta el título y
+// el botón de emitir. Se llama cada vez que cambia el modo y también desde
+// renderFacturar(), porque cargarTodo() lo vuelve a llamar.
+function pintarModoRectificacion() {
+  const banner = document.getElementById("rectificandoBanner");
+  if (!banner) return;
+  banner.style.display = rectificando ? "block" : "none";
+  if (rectificando) document.getElementById("rectificandoNumero").textContent = rectificando.numero;
+  const titulo = document.getElementById("tituloFacturar");
+  if (titulo) titulo.textContent = rectificando ? "Rectificar la factura " + rectificando.numero : "Nueva factura";
+  const btn = document.getElementById("btnGenerarFactura");
+  if (btn) btn.textContent = rectificando ? "Emitir la rectificación" : "Generar factura";
+}
+
+// La factura que otra vino a reemplazar, o null.
+function facturaOriginal(id) {
+  return state.facturas.find(x => String(x.id) === String(id)) || null;
 }
 
 // ============================================================
@@ -308,7 +342,7 @@ function bloqueDireccion(v) {
 
 export function dibujarFactura(datos) {
   const { numero, fechaEmision, fechaOperacion, fechaVencimiento,
-          emisor, cliente, metodo, lineas: lns, ivaPct, irpfPct, notas, monedaId, importes } = datos;
+          emisor, cliente, metodo, lineas: lns, ivaPct, irpfPct, notas, monedaId, importes, rectifica } = datos;
   // Si vienen importes guardados (una factura ya emitida), mandan ellos.
   // Recalcular daría lo mismo hoy, pero si algún día cambiara la forma de
   // redondear, una factura vieja tiene que seguir diciendo lo que decía el
@@ -324,6 +358,7 @@ export function dibujarFactura(datos) {
       <div class="factura-titulo">
         <div class="factura-titulo-chico">Factura</div>
         <div class="factura-titulo-numero">${escaparTexto(numero)}</div>
+        ${rectifica ? `<div class="factura-rectifica">Rectifica a la factura ${escaparTexto(rectifica)}</div>` : ""}
       </div>
     </div>
 
@@ -418,6 +453,7 @@ function datosDePantalla({ numero }) {
     ivaPct: ivaElegido(),
     irpfPct: irpfElegido(),
     notas: document.getElementById("facturaNotas").value.trim(),
+    rectifica: rectificando ? rectificando.numero : null,
   };
 }
 
@@ -519,6 +555,13 @@ export function setupFacturar() {
 
   document.getElementById("btnLimpiarFactura").addEventListener("click", limpiarFormulario);
 
+  // Cancelar una rectificación: no se generó nada ni se anuló nada, así que
+  // alcanza con vaciar el formulario y volver al listado.
+  document.getElementById("btnCancelarRectificacion").addEventListener("click", () => {
+    limpiarFormulario();
+    irASolapa("emitidas");
+  });
+
   document.getElementById("previewClose").addEventListener("click", cerrarPreview);
   document.getElementById("previewOverlay").addEventListener("click", (e) => {
     if (e.target.id === "previewOverlay") cerrarPreview();
@@ -543,70 +586,136 @@ export function setupFacturar() {
 
     const { base, importeIva, importeIrpf, total } = calcularImportes(datos.lineas, datos.ivaPct, datos.irpfPct);
 
-    const confirmado = await pedirConfirmacion({
-      titulo: "¿Emitir esta factura?",
-      lineas: [
-        `Va a quedar como <strong>${numero}</strong> a nombre de <strong>${escaparTexto(datos.cliente.nombre_legal)}</strong>, por <strong>${imp(total, simboloDeMoneda(datos.monedaId))}</strong>.`,
-        "Una vez emitida no se puede editar ni borrar, solo anular. Es así a propósito: una factura que se puede cambiar después no sirve como factura.",
-      ],
-      textoSi: "Sí, emitila",
-      textoNo: "No, todavía no",
-    });
-    if (!confirmado) return;
-
-    const cliente = getClient();
-    const { data, error } = await cliente.from("facturas").insert({
-      numero, anio, correlativo,
-      fecha_emision:     datos.fechaEmision,
-      fecha_operacion:   datos.fechaOperacion,
-      fecha_vencimiento: datos.fechaVencimiento,
-      cliente_version_id: datos.cliente.id,
-      emisor_version_id:  datos.emisor.id,
-      metodo_pago_version_id: datos.metodo ? datos.metodo.id : null,
-      moneda_id: datos.monedaId,
-      iva_pct: datos.ivaPct, irpf_pct: datos.irpfPct,
-      base_imponible: base, importe_iva: importeIva, importe_irpf: importeIrpf, total,
-      notas: datos.notas || null,
-    }).select();
-
-    if (error) {
-      // El unique(anio, correlativo) salta si de alguna forma se repitio el
-      // numero. Decirlo en castellano y no con el error de Postgres.
-      if (/duplicate key|unique/i.test(error.message || "")) {
-        avisarError("Ese número de factura ya existe. Recargá la página y volvé a intentar: se va a tomar el siguiente.", "Número repetido");
-      } else {
-        avisarError("No se pudo emitir la factura: " + error.message);
+    // --- Rectificación: se valida con lo que hay cargado y se pregunta ---
+    let anterior = null;
+    let eliminarMovimiento = false;
+    if (rectificando) {
+      anterior = facturaOriginal(rectificando.id);
+      if (!anterior) {
+        avisarError("No se encontró la factura " + rectificando.numero + ". Cancelá la rectificación, recargá la página y volvé a empezar.", "No se puede rectificar");
+        return;
       }
-      return;
+      if ((anterior.estado || "pendiente") === "anulada" || state.facturas.some(x => String(x.rectifica_factura_id) === String(anterior.id))) {
+        avisarError("La factura " + anterior.numero + " ya está anulada o ya fue rectificada, así que no se puede rectificar de nuevo. Cancelá la rectificación.", "No se puede rectificar");
+        return;
+      }
     }
 
-    const facturaId = data && data[0] && data[0].id;
-    const { error: errorLineas } = await cliente.from("facturas_lineas").insert(
-      datos.lineas.map((l, i) => ({
-        factura_id: facturaId,
-        orden: i,
+    const confirmado = rectificando
+      ? await pedirConfirmacion({
+          titulo: "¿Emitir la rectificación?",
+          lineas: [
+            `Vas a emitir la factura <strong>${numero}</strong> a nombre de <strong>${escaparTexto(datos.cliente.nombre_legal)}</strong>, por <strong>${imp(total, simboloDeMoneda(datos.monedaId))}</strong>. Dice que rectifica a la <strong>${escaparTexto(anterior.numero)}</strong>.`,
+            `Al confirmar, la factura <strong>${escaparTexto(anterior.numero)}</strong> queda <strong>anulada</strong>. Las dos quedan en el listado.`,
+            "Una vez emitida no se puede editar ni borrar, solo anular.",
+          ],
+          peligro: true,
+          textoSi: "Sí, emitir y anular la otra",
+          textoNo: "No, todavía no",
+        })
+      : await pedirConfirmacion({
+          titulo: "¿Emitir esta factura?",
+          lineas: [
+            `Va a quedar como <strong>${numero}</strong> a nombre de <strong>${escaparTexto(datos.cliente.nombre_legal)}</strong>, por <strong>${imp(total, simboloDeMoneda(datos.monedaId))}</strong>.`,
+            "Una vez emitida no se puede editar ni borrar, solo anular. Es así a propósito: una factura que se puede cambiar después no sirve como factura.",
+          ],
+          textoSi: "Sí, emitila",
+          textoNo: "No, todavía no",
+        });
+    if (!confirmado) return;
+
+    // Si la que se anula estaba pagada y tiene su ingreso registrado en
+    // Gastos, se pregunta qué hacer con él. Cancelar acá cancela TODO: no se
+    // emite ni se anula nada.
+    if (rectificando) {
+      const mov = (anterior.estado || "pendiente") === "pagada" && anterior.movimiento_id != null
+        ? state.movimientos.find(m => String(m.id) === String(anterior.movimiento_id)) || null
+        : null;
+      if (mov) {
+        const eleccion = await pedirEleccion({
+          titulo: "¿Qué hacemos con el ingreso de la factura que se anula?",
+          bajada: `La factura ${anterior.numero} estaba pagada y tiene registrado un ingreso de ${Number(mov.monto).toFixed(2)} ${simboloDeMoneda(mov.moneda_id)} del ${mov.fecha}.`,
+          opciones: [
+            { id: "eliminar", titulo: "Eliminar el movimiento", detalle: "Se borra de Gastos > Movimientos y deja de contar en tus saldos. No se puede deshacer. La factura nueva sale como pendiente." },
+            { id: "mantener", titulo: "Dejar el movimiento", detalle: "La plata sigue registrada en Gastos. Si ya no corresponde, lo tenés que borrar a mano." },
+          ],
+        });
+        if (!eleccion) return;
+        eliminarMovimiento = eleccion === "eliminar";
+      }
+    }
+
+    // Se emite con UNA sola llamada a la función emitir_factura de la base
+    // (Claude outputs/facturas-emitir-atomico.sql): guarda la factura y sus
+    // líneas juntas, así que o queda completa o no queda nada, y el número
+    // no se gasta si algo falla. El número lo asigna la base (con un
+    // candado por año); el que se mostró en el cuadro de confirmación es el
+    // que corresponde en el 99,9% de los casos, pero el que manda es el que
+    // vuelve de acá.
+    //
+    // Al rectificar se llama a rectificar_factura, que hace lo mismo y,
+    // en la MISMA transacción, anula la factura vieja (y borra su ingreso si
+    // se pidió): o pasa todo o no pasa nada.
+    const argumentos = {
+      p_anio: anio,
+      p_fecha_emision:          datos.fechaEmision,
+      p_fecha_operacion:        datos.fechaOperacion,
+      p_fecha_vencimiento:      datos.fechaVencimiento,
+      p_cliente_version_id:     datos.cliente.id,
+      p_emisor_version_id:      datos.emisor.id,
+      p_metodo_pago_version_id: datos.metodo ? datos.metodo.id : null,
+      p_moneda_id:              datos.monedaId,
+      p_iva_pct:  datos.ivaPct,
+      p_irpf_pct: datos.irpfPct,
+      p_base_imponible: base,
+      p_importe_iva:    importeIva,
+      p_importe_irpf:   importeIrpf,
+      p_total:          total,
+      p_notas: datos.notas || null,
+      p_lineas: datos.lineas.map(l => ({
         concepto: String(l.concepto).trim(),
         precio_unitario: Number(String(l.precio).replace(",", ".")),
         cantidad: Number(String(l.cantidad).replace(",", ".")),
         total: totalLinea(l),
-      }))
-    );
-    if (errorLineas) {
-      avisarError(
-        "La factura " + numero + " se creó pero sus líneas no se guardaron: " + errorLineas.message +
-        " Anotá el número y avisá, porque quedó incompleta.",
-        "Se guardó a medias"
-      );
-      await cargarTodo();
+      })),
+    };
+    const { data, error } = rectificando
+      ? await getClient().rpc("rectificar_factura", {
+          p_factura_anterior_id: anterior.id,
+          p_eliminar_movimiento: eliminarMovimiento,
+          ...argumentos,
+        })
+      : await getClient().rpc("emitir_factura", argumentos);
+
+    if (error) {
+      // El unique(anio, correlativo) es la red de seguridad por si algo
+      // raro repitiera un número. Decirlo en castellano y no con el error
+      // de Postgres. Como todo se guarda junto, un error acá siempre
+      // significa que NO quedó nada guardado.
+      if (/duplicate key|unique/i.test(error.message || "")) {
+        avisarError("Ese número de factura ya existe. Recargá la página y volvé a intentar: se va a tomar el siguiente.", "Número repetido");
+      } else {
+        avisarError(rectificando
+          ? "No se pudo rectificar la factura. No se guardó nada: la factura " + anterior.numero + " sigue como estaba y el número no se gastó. Podés volver a intentar. Detalle: " + error.message
+          : "No se pudo emitir la factura. No se guardó nada y el número no se gastó, podés volver a intentar. Detalle: " + error.message);
+      }
       return;
     }
+
+    // La base devuelve la fila de la factura; de ahí sale el número real.
+    const fila = Array.isArray(data) ? data[0] : data;
+    if (fila && fila.numero) datos.numero = fila.numero;
 
     // La pantalla se deja limpia para la próxima, pero antes se muestra la
     // factura recién emitida: lo primero que se quiere hacer después de
     // emitir es bajarla.
+    const avisoOk = rectificando
+      ? "Factura " + datos.numero + " emitida: rectifica a la " + anterior.numero + ", que quedó anulada. Ya podés descargarla."
+      : "Factura " + datos.numero + " emitida. Ya podés descargarla.";
     limpiarFormulario();
     await cargarTodo();
-    abrirPreview(dibujarFactura(datos), "Factura " + numero + " emitida. Ya podés descargarla.", nombreDeEstaFactura(datos));
+    abrirPreview(dibujarFactura(datos), avisoOk, nombreDeEstaFactura(datos));
+    if (anterior) irASolapa("emitidas");
   });
 }
 
@@ -627,6 +736,7 @@ export function setupFacturar() {
 // emitir, así los dos caminos dejan la pantalla exactamente igual.
 export function limpiarFormulario() {
   lineas = [{ concepto: "", precio: "", cantidad: "" }];
+  rectificando = null;   // vaciar el formulario también termina una rectificación
 
   const sel = document.getElementById("facturaCliente");
   if (sel) sel.value = "";
@@ -664,10 +774,14 @@ export function limpiarFormulario() {
 
   dibujarLineas();
   dibujarTotales();
+  pintarModoRectificacion();
 }
 
 export function precargarDesdeFactura(datosPrecarga) {
-  const { clienteId, monedaId, metodoPagoId, lineas: lns, ivaPct, irpfPct, notas } = datosPrecarga;
+  const { clienteId, monedaId, metodoPagoId, lineas: lns, ivaPct, irpfPct, notas, rectifica, fechas } = datosPrecarga;
+  // Si viene "rectifica" ({ id, numero }) el formulario pasa a modo rectificación;
+  // si no, "Repetir" y cualquier otra precarga lo sacan de ahí.
+  rectificando = rectifica ? { id: rectifica.id, numero: rectifica.numero } : null;
 
   lineas = (lns && lns.length ? lns : [{ concepto: "", precio: "", cantidad: "" }])
     .map(l => ({ concepto: l.concepto, precio: l.precio, cantidad: l.cantidad }));
@@ -706,9 +820,14 @@ export function precargarDesdeFactura(datosPrecarga) {
     if (fp) fp.setDate(valor, false);
     else document.getElementById(id).value = valor;
   };
+  // Al rectificar, la emisión es hoy (la factura nueva se emite hoy) pero la
+  // operación es la de la factura que se corrige (la operación no cambió) y
+  // el vencimiento también, salvo que ya haya pasado: ahí se recalcula.
+  const vencimientoPorDefecto = sumarDias(hoy, state.configuracionFacturas.dias_vencimiento ?? 15);
   ponerFecha(fpEmision, "facturaEmision", hoy);
-  ponerFecha(fpOperacion, "facturaOperacion", ultimoDiaDelMesAnterior());
-  ponerFecha(fpVencimiento, "facturaVencimiento", sumarDias(hoy, state.configuracionFacturas.dias_vencimiento ?? 15));
+  ponerFecha(fpOperacion, "facturaOperacion", (fechas && fechas.operacion) || ultimoDiaDelMesAnterior());
+  ponerFecha(fpVencimiento, "facturaVencimiento",
+    fechas && fechas.vencimiento && fechas.vencimiento >= hoy ? fechas.vencimiento : vencimientoPorDefecto);
 
   dibujarLineas();
   dibujarTotales();
@@ -717,7 +836,11 @@ export function precargarDesdeFactura(datosPrecarga) {
   // Y se va a Facturar. Se hace clic en la solapa en vez de mostrarla a
   // mano para que pase por ui-tabs.js y quede guardada como la pestaña
   // activa, igual que si la hubiera tocado Nadia.
-  const solapa = document.querySelector('#facturasSubtabs button[data-facturassub="facturar"]');
-  if (solapa) solapa.click();
+  irASolapa("facturar");
   window.scrollTo({ top: 0, behavior: "smooth" });
+}
+
+function irASolapa(nombre) {
+  const solapa = document.querySelector(`#facturasSubtabs button[data-facturassub="${nombre}"]`);
+  if (solapa) solapa.click();
 }

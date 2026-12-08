@@ -1437,3 +1437,20 @@ button.elegir-opcion:hover, button.elegir-opcion:focus-visible {
 }
 .elegir-opcion-titulo { display: block; font-weight: 700; margin-bottom: 3px; }
 .elegir-opcion-detalle { display: block; font-size: 13px; color: var(--muted); line-height: 1.4; }
+
+/* Cuadro de cobro de una factura (js/cobro-modal.js): el renglón que dice de
+   qué factura se trata, y la moneda, que es de solo lectura (es siempre la
+   de la factura) y se ve apagada para que no parezca un campo editable. */
+.cobro-resumen { margin: 0 0 4px; color: var(--muted); font-size: 14px; }
+#cobroMoneda { background: var(--bg); color: var(--muted); }
+
+/* Rectificar una factura (Facturas > Facturar en modo rectificación):
+   el aviso de arriba, la leyenda que sale en el papel de la factura nueva y
+   las marcas chicas del listado de Emitidas. */
+.rectificando-banner {
+  border: 1px solid var(--brand-fucsia); background: #fff5f5; border-radius: 10px;
+  padding: 12px 14px; margin: 0 0 16px; font-size: 14px;
+}
+.rectificando-banner button.secondary { margin-top: 10px; }
+.factura-rectifica { font-size: 13px; color: #555; margin-top: 4px; }
+.emitidas-marca { font-size: 11px; font-weight: 400; color: var(--muted); white-space: nowrap; }

@@ -19,6 +19,8 @@ import { nombreCliente, escaparTexto } from './facturas-config.js';
 import { avisar, avisarError } from './aviso-modal.js';
 import { pedirConfirmacion } from './confirmar-modal.js';
 import { pedirEleccion } from './elegir-modal.js';
+import { pedirCobro } from './cobro-modal.js';
+import { nombreMoneda } from './lookups.js';
 import { nombreArchivo, imprimirConNombre, bajarZipDeFacturas } from './factura-descarga.js';
 
 // ============================================================
@@ -76,6 +78,52 @@ function fechaLegible(iso) {
 }
 
 // ============================================================
+// RECTIFICAR
+//
+// Rectificar = emitir una factura nueva que reemplaza a otra, y anular la
+// vieja. La pantalla de armar la nueva es la de Facturar (modo
+// rectificación, ver js/facturas.js); acá solo se decide si se puede, se
+// precargan los datos y se muestran las marcas en el listado.
+// En la base: facturas.rectifica_factura_id (en la NUEVA) apunta a la
+// vieja. Claude outputs/facturas-rectificar.sql.
+// ============================================================
+
+// La factura que esta rectifica (si esta es una rectificativa), o null.
+function facturaQueRectifica(f) {
+  if (f.rectifica_factura_id === null || f.rectifica_factura_id === undefined) return null;
+  return state.facturas.find(x => String(x.id) === String(f.rectifica_factura_id)) || null;
+}
+
+// La factura que rectificó a esta (si ya la reemplazaron), o null.
+function facturaRectificadora(f) {
+  return state.facturas.find(x => String(x.rectifica_factura_id) === String(f.id)) || null;
+}
+
+// Lo que se precarga en Facturar, tanto al Repetir como al Rectificar.
+// Se apunta al CLIENTE y al MÉTODO de hoy (no a la versión vieja): la
+// factura nueva tiene que salir con los datos actuales. La versión vieja
+// sirve para redibujar la factura vieja, no para hacer una nueva.
+function datosParaPrecargar(f) {
+  const v = state.clientesVersiones.find(x => String(x.id) === String(f.cliente_version_id));
+  const metodoVersion = f.metodo_pago_version_id
+    ? state.metodosPagoVersiones.find(x => String(x.id) === String(f.metodo_pago_version_id))
+    : null;
+  const lineas = state.facturasLineas
+    .filter(l => String(l.factura_id) === String(f.id))
+    .slice().sort((a, b) => Number(a.orden) - Number(b.orden))
+    .map(l => ({ concepto: l.concepto, precio: String(l.precio_unitario), cantidad: String(l.cantidad) }));
+  return {
+    clienteId: v ? v.cliente_id : null,
+    monedaId: f.moneda_id,
+    metodoPagoId: metodoVersion ? metodoVersion.metodo_pago_id : null,
+    lineas,
+    ivaPct: f.iva_pct,
+    irpfPct: f.irpf_pct,
+    notas: f.notas,
+  };
+}
+
+// ============================================================
 // RECONSTRUIR UNA FACTURA GUARDADA
 //
 // Junta, a partir de la fila de "facturas", todo lo que necesita
@@ -108,6 +156,8 @@ function armarDatos(f) {
     emisor, cliente, metodo, lineas,
     ivaPct: f.iva_pct, irpfPct: f.irpf_pct,
     notas: f.notas,
+    // Si es una rectificativa, el papel dice a cuál rectifica.
+    rectifica: (original => original ? original.numero : null)(facturaQueRectifica(f)),
     // Los importes que quedaron guardados mandan sobre cualquier recálculo.
     importes: {
       base: Number(f.base_imponible),
@@ -362,7 +412,7 @@ export function renderEmitidas() {
     <div class="pivot-wrap"><table class="pivot emitidas-tabla">
       <thead><tr>
         <th class="emitidas-tilde"><input type="checkbox" id="tildarTodasFacturas" title="Tildar todas las de la lista" /></th>
-        <th>Número</th><th>Cliente</th><th>Emisión</th><th>Total</th><th>Estado</th><th></th>
+        <th>Número</th><th>Cliente</th><th>Emisión</th><th>Total</th><th>Estado</th><th title="Fecha del ingreso registrado en Gastos para esta factura">Fecha de pago</th><th></th>
       </tr></thead>
       <tbody>${lista.map(f => {
         const v = state.clientesVersiones.find(x => String(x.id) === String(f.cliente_version_id));
@@ -373,7 +423,12 @@ export function renderEmitidas() {
         return `
         <tr class="${vis === "anulada" ? "factura-anulada" : ""}">
           <td class="emitidas-tilde"><input type="checkbox" data-tildar-factura="${f.id}" ${seleccionadas.has(String(f.id)) ? "checked" : ""} /></td>
-          <td class="emitidas-numero">${escaparTexto(f.numero)}</td>
+          <td class="emitidas-numero">${escaparTexto(f.numero)}${(() => {
+            const rectifica = facturaQueRectifica(f);
+            const rectificadora = facturaRectificadora(f);
+            return (rectifica ? `<div class="emitidas-marca">Rectifica a la ${escaparTexto(rectifica.numero)}</div>` : "") +
+                   (rectificadora ? `<div class="emitidas-marca">Rectificada por la ${escaparTexto(rectificadora.numero)}</div>` : "");
+          })()}</td>
           <td class="emitidas-cliente">${escaparTexto(nombre)}</td>
           <td class="emitidas-fecha">${fechaLegible(f.fecha_emision)}</td>
           <td class="emitidas-total">${escaparTexto(total)}</td>
@@ -385,6 +440,13 @@ export function renderEmitidas() {
               ).join("")}
             </select>
           </td>
+          <td class="emitidas-fecha">${(() => {
+            // Solo si está pagada Y tiene su ingreso asociado: la fecha es la
+            // del movimiento. Pagada sin movimiento (o cualquier otro
+            // estado) queda en blanco, y así se ve cuáles tienen movimiento.
+            const mov = f.estado === "pagada" ? movimientoDe(f) : null;
+            return mov ? fechaLegible(mov.fecha) : "—";
+          })()}</td>
           <td class="emitidas-acciones">
             <button class="icon-btn" data-ver-factura="${f.id}" title="Ver">👁</button>
             <button class="icon-btn" data-rectificar-factura="${f.id}" title="Rectificar">✎</button>
@@ -456,63 +518,217 @@ export function renderEmitidas() {
     sel.addEventListener("change", async () => {
       const nuevo = sel.value;
       const f = buscar(sel.dataset.estadoFactura);
+      // Si en pantalla decía "Vencida" (se calcula, no se guarda) y se elige
+      // "Pendiente", el estado guardado ya es ese: no hay nada que cambiar.
+      if (nuevo === (f.estado || "pendiente")) { sel.value = anterior; return; }
 
-      if (nuevo === "anulada") {
-        const confirmado = await pedirConfirmacion({
-          titulo: "¿Anular esta factura?",
-          lineas: [
-            `Vas a anular la factura <strong>${escaparTexto(f.numero)}</strong>.`,
-            "Queda en el listado y su número sigue usado para siempre: la numeración tiene que ser correlativa y sin huecos. Podés volver a ponerla en pendiente si te equivocaste.",
-          ],
-          peligro: true,
-          textoSi: "Sí, anulala",
-          textoNo: "No, dejala",
-        });
-        if (!confirmado) { sel.value = anterior; return; }
-      }
-
-      const { error } = await getClient().from("facturas").update({ estado: nuevo }).eq("id", f.id);
-      if (error) { avisarError("No se pudo cambiar el estado: " + error.message); sel.value = anterior; return; }
+      const cambiado = await cambiarEstado(f, nuevo);
+      if (!cambiado) { sel.value = anterior; return; }
       await cargarTodo();
     });
   });
 
   el.querySelectorAll("[data-rectificar-factura]").forEach(btn => {
     btn.addEventListener("click", () => {
-      avisar(
-        "Rectificar una factura todavía no está hecho. Una factura emitida no se corrige ni se borra: se emite otra que la rectifica, y las dos quedan.",
-        "Todavía no"
-      );
+      const f = buscar(btn.dataset.rectificarFactura);
+      // Primero "ya fue rectificada": una factura rectificada siempre está
+      // anulada, y ese aviso explica más (dice cuál la reemplazó).
+      const rectificadora = facturaRectificadora(f);
+      if (rectificadora) {
+        avisar(
+          `La factura ${f.numero} ya fue rectificada por la ${rectificadora.numero}. Si hay que corregirla otra vez, rectificá la ${rectificadora.numero}.`,
+          "Ya fue rectificada"
+        );
+        return;
+      }
+      if ((f.estado || "pendiente") === "anulada") {
+        avisar(
+          `La factura ${f.numero} está anulada, y una factura anulada no se rectifica. Si necesitás una nueva con los mismos datos, usá el botón de repetir (⧉).`,
+          "No se puede rectificar"
+        );
+        return;
+      }
+      // No se anula nada acá: se abre Facturar con todo precargado y la
+      // vieja recién se anula cuando se confirma la nueva.
+      precargarDesdeFactura({
+        ...datosParaPrecargar(f),
+        rectifica: { id: f.id, numero: f.numero },
+        fechas: { operacion: f.fecha_operacion, vencimiento: f.fecha_vencimiento },
+      });
     });
   });
 
   el.querySelectorAll("[data-repetir-factura]").forEach(btn => {
     btn.addEventListener("click", () => {
-      const f = buscar(btn.dataset.repetirFactura);
-      const v = state.clientesVersiones.find(x => String(x.id) === String(f.cliente_version_id));
-      const metodoVersion = f.metodo_pago_version_id
-        ? state.metodosPagoVersiones.find(x => String(x.id) === String(f.metodo_pago_version_id))
-        : null;
-      const lineas = state.facturasLineas
-        .filter(l => String(l.factura_id) === String(f.id))
-        .slice().sort((a, b) => Number(a.orden) - Number(b.orden))
-        .map(l => ({ concepto: l.concepto, precio: String(l.precio_unitario), cantidad: String(l.cantidad) }));
-
-      // Se precarga apuntando al CLIENTE y al MÉTODO de hoy (no a la
-      // versión vieja): la factura nueva tiene que salir con los datos
-      // actuales. La versión vieja sirve para redibujar la factura vieja,
-      // no para hacer una nueva.
-      precargarDesdeFactura({
-        clienteId: v ? v.cliente_id : null,
-        monedaId: f.moneda_id,
-        metodoPagoId: metodoVersion ? metodoVersion.metodo_pago_id : null,
-        lineas,
-        ivaPct: f.iva_pct,
-        irpfPct: f.irpf_pct,
-        notas: f.notas,
-      });
+      precargarDesdeFactura(datosParaPrecargar(buscar(btn.dataset.repetirFactura)));
     });
   });
+}
+
+// ============================================================
+// COBRO: pasar una factura a "Pagada" y su movimiento asociado
+//
+// Al pasar a Pagada se ofrece registrar el ingreso en Gastos > Movimientos
+// (cuadro de js/cobro-modal.js), y la factura queda apuntando a ese
+// movimiento (facturas.movimiento_id). Si después se la saca de Pagada
+// (a Pendiente o a Anulada) se ofrece borrar ese movimiento.
+//
+// Las dos cosas pasan por funciones de la base (cobrar_factura y
+// descobrar_factura, ver Claude outputs/facturas-cobro.sql) para que el
+// cambio de estado y el movimiento se hagan juntos o no se haga nada.
+// ============================================================
+
+// Quita tildes y mayúsculas para comparar nombres ("Freelance" = "freelance").
+function normalizarNombre(t) {
+  return String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toLowerCase();
+}
+
+// Lo sugerido en el cuadro de cobro se busca por NOMBRE (el concepto
+// "Freelance" y el origen "BBVA"), no por id: así no depende de qué número
+// les tocó en la base. Si no existe, el campo queda vacío para elegirlo.
+const CONCEPTO_DE_COBRO = "Freelance";
+const ORIGEN_DE_COBRO = "BBVA";
+
+function idPorNombre(lista, nombre) {
+  const x = lista.find(i => i.activo !== false && normalizarNombre(i.nombre) === normalizarNombre(nombre));
+  return x ? x.id : null;
+}
+
+// El movimiento que registra el cobro de esta factura, si todavía existe.
+function movimientoDe(f) {
+  if (f.movimiento_id === null || f.movimiento_id === undefined) return null;
+  return state.movimientos.find(m => String(m.id) === String(f.movimiento_id)) || null;
+}
+
+// La "descripción de la factura" es lo que dicen sus líneas: los conceptos
+// separados por " + ". Es lo que se le sugiere al movimiento.
+function descripcionDeCobro(f) {
+  return state.facturasLineas
+    .filter(l => String(l.factura_id) === String(f.id))
+    .slice().sort((a, b) => Number(a.orden) - Number(b.orden))
+    .map(l => String(l.concepto || "").trim())
+    .filter(Boolean)
+    .join(" + ");
+}
+
+function textoImporte(monto, monedaId) {
+  return Number(monto).toFixed(2) + " " + (simboloDeMoneda(monedaId) || nombreMoneda(monedaId));
+}
+
+function sugerenciaDeCobro(f) {
+  const v = state.clientesVersiones.find(x => String(x.id) === String(f.cliente_version_id));
+  const ficha = v ? state.clientes.find(c => String(c.id) === String(v.cliente_id)) : null;
+  return {
+    resumen: `Factura ${f.numero} · ${ficha ? nombreCliente(ficha) : (v ? v.nombre_legal : "")} · ${textoImporte(f.total, f.moneda_id)}`,
+    conceptos: state.conceptos.filter(c => c.activo),
+    origenes: state.origenes.filter(o => o.activo),
+    valores: {
+      fecha: hoyISO(),
+      conceptoId: idPorNombre(state.conceptos, CONCEPTO_DE_COBRO),
+      origenId: idPorNombre(state.origenes, ORIGEN_DE_COBRO),
+      monto: Number(f.total),
+      descripcion: descripcionDeCobro(f),
+      monedaNombre: nombreMoneda(f.moneda_id),
+    },
+  };
+}
+
+// Cambia el estado de una factura. Devuelve true si se cambió y false si
+// hay que dejar el <select> como estaba (se canceló o hubo un error).
+async function cambiarEstado(f, nuevo) {
+  const guardado = f.estado || "pendiente";
+  const cliente = getClient();
+
+  // Una factura que ya fue rectificada quedó anulada a propósito: si se la
+  // reactivara habría dos facturas vigentes por lo mismo.
+  const rectificadora = facturaRectificadora(f);
+  if (rectificadora && nuevo !== "anulada") {
+    avisar(
+      `La factura ${f.numero} fue rectificada por la ${rectificadora.numero} y tiene que quedar anulada. Si la ${rectificadora.numero} estaba mal, anulala a ella y emití una nueva.`,
+      "No se puede reactivar"
+    );
+    return false;
+  }
+
+  const fallo = (error) => {
+    avisarError("No se pudo cambiar el estado: " + error.message);
+    return false;
+  };
+
+  // --- A "Pagada" ------------------------------------------------------
+  if (nuevo === "pagada") {
+    // Si ya tiene un movimiento asociado no se pregunta ni se crea otro
+    // (pasa si se la sacó de Pagada sin borrarlo y se la vuelve a pagar).
+    if (movimientoDe(f)) {
+      const { error } = await cliente.from("facturas").update({ estado: "pagada" }).eq("id", f.id);
+      return error ? fallo(error) : true;
+    }
+
+    const r = await pedirCobro(sugerenciaDeCobro(f));
+    if (!r) return false;
+
+    if (r.accion === "solo") {
+      const { error } = await cliente.from("facturas").update({ estado: "pagada" }).eq("id", f.id);
+      return error ? fallo(error) : true;
+    }
+
+    const { error } = await cliente.rpc("cobrar_factura", {
+      p_factura_id: f.id,
+      p_crear_movimiento: true,
+      p_fecha: r.fecha,
+      p_concepto_id: r.conceptoId,
+      p_origen_id: r.origenId,
+      p_descripcion: r.descripcion,
+      p_monto: r.monto,
+    });
+    if (error) return fallo(error);
+    avisar("La factura quedó como pagada y el ingreso está registrado en Gastos > Movimientos.", "Listo");
+    return true;
+  }
+
+  // --- A "Pendiente" o "Anulada" ----------------------------------------
+  if (nuevo === "anulada") {
+    const confirmado = await pedirConfirmacion({
+      titulo: "¿Anular esta factura?",
+      lineas: [
+        `Vas a anular la factura <strong>${escaparTexto(f.numero)}</strong>.`,
+        "Queda en el listado y su número sigue usado para siempre: la numeración tiene que ser correlativa y sin huecos. Podés volver a ponerla en pendiente si te equivocaste.",
+      ],
+      peligro: true,
+      textoSi: "Sí, anulala",
+      textoNo: "No, dejala",
+    });
+    if (!confirmado) return false;
+  }
+
+  // Si estaba pagada y tiene su movimiento, se pregunta qué hacer con él.
+  const mov = guardado === "pagada" ? movimientoDe(f) : null;
+  if (mov) {
+    const eleccion = await pedirEleccion({
+      titulo: "¿Qué hacemos con el ingreso de esta factura?",
+      bajada: `La factura ${f.numero} tiene registrado un ingreso de ${textoImporte(mov.monto, mov.moneda_id)} del ${mov.fecha} en ${nombreOrigenDe(mov)}.`,
+      opciones: [
+        { id: "eliminar", titulo: "Eliminar el movimiento", detalle: "Se borra de Gastos > Movimientos y deja de contar en tus saldos. No se puede deshacer." },
+        { id: "mantener", titulo: "Dejar el movimiento", detalle: "La plata sigue registrada en Gastos. Si ya no corresponde, lo tenés que borrar a mano." },
+      ],
+    });
+    if (!eleccion) return false;
+
+    const { error } = await cliente.rpc("descobrar_factura", {
+      p_factura_id: f.id,
+      p_nuevo_estado: nuevo,
+      p_eliminar_movimiento: eleccion === "eliminar",
+    });
+    return error ? fallo(error) : true;
+  }
+
+  const { error } = await cliente.from("facturas").update({ estado: nuevo }).eq("id", f.id);
+  return error ? fallo(error) : true;
+}
+
+function nombreOrigenDe(mov) {
+  const o = state.origenes.find(x => String(x.id) === String(mov.origen_id));
+  return o ? o.nombre : "—";
 }
 
 export function setupEmitidas() {
