@@ -412,7 +412,7 @@ export function renderEmitidas() {
     <div class="pivot-wrap"><table class="pivot emitidas-tabla">
       <thead><tr>
         <th class="emitidas-tilde"><input type="checkbox" id="tildarTodasFacturas" title="Tildar todas las de la lista" /></th>
-        <th>Número</th><th>Cliente</th><th>Emisión</th><th>Total</th><th>Estado</th><th title="Fecha del ingreso registrado en Gastos para esta factura">Fecha de pago</th><th></th>
+        <th>Número</th><th>Cliente</th><th>Emisión</th><th title="Fecha del ingreso registrado en Gastos para esta factura">Pago</th><th>Total</th><th>Estado</th><th></th>
       </tr></thead>
       <tbody>${lista.map(f => {
         const v = state.clientesVersiones.find(x => String(x.id) === String(f.cliente_version_id));
@@ -431,6 +431,13 @@ export function renderEmitidas() {
           })()}</td>
           <td class="emitidas-cliente">${escaparTexto(nombre)}</td>
           <td class="emitidas-fecha">${fechaLegible(f.fecha_emision)}</td>
+          <td class="emitidas-fecha">${(() => {
+            // Solo si está pagada Y tiene su ingreso asociado: la fecha es la
+            // del movimiento. Pagada sin movimiento (o cualquier otro
+            // estado) queda en blanco, y así se ve cuáles tienen movimiento.
+            const mov = f.estado === "pagada" ? movimientoDe(f) : null;
+            return mov ? fechaLegible(mov.fecha) : "—";
+          })()}</td>
           <td class="emitidas-total">${escaparTexto(total)}</td>
           <td class="emitidas-estado">
             <select class="estado-select estado-${vis}" data-estado-factura="${f.id}" title="Cambiar el estado">
@@ -440,13 +447,6 @@ export function renderEmitidas() {
               ).join("")}
             </select>
           </td>
-          <td class="emitidas-fecha">${(() => {
-            // Solo si está pagada Y tiene su ingreso asociado: la fecha es la
-            // del movimiento. Pagada sin movimiento (o cualquier otro
-            // estado) queda en blanco, y así se ve cuáles tienen movimiento.
-            const mov = f.estado === "pagada" ? movimientoDe(f) : null;
-            return mov ? fechaLegible(mov.fecha) : "—";
-          })()}</td>
           <td class="emitidas-acciones">
             <button class="icon-btn" data-ver-factura="${f.id}" title="Ver">👁</button>
             <button class="icon-btn" data-rectificar-factura="${f.id}" title="Rectificar">✎</button>

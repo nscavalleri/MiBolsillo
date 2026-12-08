@@ -321,6 +321,99 @@ function pintarModoRectificacion() {
   if (btn) btn.textContent = rectificando ? "Emitir la rectificación" : "Generar factura";
 }
 
+// Arma la lista de "lo que cambió" entre la factura que se rectifica y la
+// nueva que se está por emitir, para mostrarla en el cuadro de confirmación.
+// Devuelve renglones ya escapados (listos para meter en el HTML del cuadro);
+// una lista vacía significa que no se cambió nada.
+//
+// Las líneas se comparan por contenido, no por posición: primero se descartan
+// las que quedaron idénticas, y de lo que sobra se arman las "modificadas"
+// (se emparejan en orden) y las agregadas o eliminadas. Así sacar una línea
+// del medio no hace parecer que cambiaron todas las de abajo.
+function detalleDeCambios(anterior, datos, totalNuevo) {
+  const E = escaparTexto;
+  const num = x => Number(String(x).replace(",", "."));
+  const simAnt = simboloDeMoneda(anterior.moneda_id);
+  const simNue = simboloDeMoneda(datos.monedaId);
+  const cambios = [];
+
+  // Cliente (la nueva sale con la versión de HOY de los datos del cliente)
+  const cliAnt = state.clientesVersiones.find(v => String(v.id) === String(anterior.cliente_version_id));
+  if (cliAnt && String(cliAnt.cliente_id) !== String(datos.cliente.cliente_id)) {
+    cambios.push(`Cliente: ${E(cliAnt.nombre_legal)} → ${E(datos.cliente.nombre_legal)}`);
+  } else if (cliAnt && String(cliAnt.id) !== String(datos.cliente.id)) {
+    cambios.push(`Datos de ${E(datos.cliente.nombre_legal)}: la nueva sale con los datos actuales del cliente, que cambiaron desde la factura original`);
+  }
+
+  if (String(anterior.moneda_id) !== String(datos.monedaId)) {
+    cambios.push(`Moneda: ${E(simAnt)} → ${E(simNue)}`);
+  }
+
+  if (anterior.fecha_operacion !== datos.fechaOperacion) {
+    cambios.push(`Fecha de operación: ${fechaLegible(anterior.fecha_operacion)} → ${fechaLegible(datos.fechaOperacion)}`);
+  }
+  if (anterior.fecha_vencimiento !== datos.fechaVencimiento) {
+    cambios.push(`Vencimiento: ${fechaLegible(anterior.fecha_vencimiento)} → ${fechaLegible(datos.fechaVencimiento)}`);
+  }
+
+  // Líneas
+  const antiguas = state.facturasLineas
+    .filter(l => String(l.factura_id) === String(anterior.id))
+    .slice().sort((a, b) => Number(a.orden) - Number(b.orden))
+    .map(l => ({ concepto: String(l.concepto).trim(), precio: num(l.precio_unitario), cantidad: num(l.cantidad) }));
+  const nuevas = datos.lineas
+    .map(l => ({ concepto: String(l.concepto).trim(), precio: num(l.precio), cantidad: num(l.cantidad) }));
+  const igual = (a, b) => a.concepto === b.concepto && a.precio === b.precio && a.cantidad === b.cantidad;
+  const sobranAntiguas = antiguas.slice();
+  const sobranNuevas = [];
+  nuevas.forEach(n => {
+    const i = sobranAntiguas.findIndex(a => igual(a, n));
+    if (i >= 0) sobranAntiguas.splice(i, 1); else sobranNuevas.push(n);
+  });
+  const pares = Math.min(sobranAntiguas.length, sobranNuevas.length);
+  for (let i = 0; i < pares; i++) {
+    const a = sobranAntiguas[i], n = sobranNuevas[i];
+    const partes = [];
+    if (a.concepto !== n.concepto) partes.push(`ahora dice "${E(n.concepto)}"`);
+    if (a.precio !== n.precio) partes.push(`precio ${imp(a.precio, simAnt)} → ${imp(n.precio, simNue)}`);
+    if (a.cantidad !== n.cantidad) partes.push(`cantidad ${nCant.format(a.cantidad)} → ${nCant.format(n.cantidad)}`);
+    cambios.push(`Línea "${E(a.concepto)}": ${partes.join("; ")}`);
+  }
+  sobranAntiguas.slice(pares).forEach(a =>
+    cambios.push(`Línea eliminada: "${E(a.concepto)}" (${imp(a.precio, simAnt)} × ${nCant.format(a.cantidad)})`));
+  sobranNuevas.slice(pares).forEach(n =>
+    cambios.push(`Línea agregada: "${E(n.concepto)}" (${imp(n.precio, simNue)} × ${nCant.format(n.cantidad)})`));
+
+  // Impuestos
+  const pct = v => (v === null || v === undefined) ? "no lleva" : nCant.format(Number(v)) + " %";
+  const mismo = (a, b) => (a === null || a === undefined) ? (b === null || b === undefined) : (b !== null && b !== undefined && Number(a) === Number(b));
+  if (!mismo(anterior.iva_pct, datos.ivaPct)) cambios.push(`IVA: ${pct(anterior.iva_pct)} → ${pct(datos.ivaPct)}`);
+  if (!mismo(anterior.irpf_pct, datos.irpfPct)) cambios.push(`IRPF: ${pct(anterior.irpf_pct)} → ${pct(datos.irpfPct)}`);
+
+  // Método de pago (se compara el método, no su versión)
+  const metAnt = anterior.metodo_pago_version_id
+    ? state.metodosPagoVersiones.find(v => String(v.id) === String(anterior.metodo_pago_version_id)) || null
+    : null;
+  const idAnt = metAnt ? String(metAnt.metodo_pago_id) : null;
+  const idNue = datos.metodo ? String(datos.metodo.metodo_pago_id) : null;
+  if (idAnt !== idNue) {
+    cambios.push(`Método de pago: ${E(nombreMetodoPago(metAnt) || "no incluido")} → ${E(nombreMetodoPago(datos.metodo) || "no incluido")}`);
+  }
+
+  // Notas
+  const corto = t => { t = String(t || "").trim().replace(/\s+/g, " "); return t ? (t.length > 60 ? t.slice(0, 60) + "…" : t) : "(sin notas)"; };
+  if (String(anterior.notas || "").trim() !== String(datos.notas || "").trim()) {
+    cambios.push(`Notas: ${E(corto(anterior.notas))} → ${E(corto(datos.notas))}`);
+  }
+
+  // Total, siempre al final
+  if (Number(anterior.total) !== Number(totalNuevo) || String(anterior.moneda_id) !== String(datos.monedaId)) {
+    cambios.push(`<strong>Total: ${imp(Number(anterior.total), simAnt)} → ${imp(totalNuevo, simNue)}</strong>`);
+  }
+
+  return cambios;
+}
+
 // La factura que otra vino a reemplazar, o null.
 function facturaOriginal(id) {
   return state.facturas.find(x => String(x.id) === String(id)) || null;
@@ -605,7 +698,12 @@ export function setupFacturar() {
       ? await pedirConfirmacion({
           titulo: "¿Emitir la rectificación?",
           lineas: [
-            `Vas a emitir la factura <strong>${numero}</strong> a nombre de <strong>${escaparTexto(datos.cliente.nombre_legal)}</strong>, por <strong>${imp(total, simboloDeMoneda(datos.monedaId))}</strong>. Dice que rectifica a la <strong>${escaparTexto(anterior.numero)}</strong>.`,
+            `Vas a emitir la factura <strong>${numero}</strong> a nombre de <strong>${escaparTexto(datos.cliente.nombre_legal)}</strong>, por <strong>${imp(total, simboloDeMoneda(datos.monedaId))}</strong>.`,
+            `Esta factura rectifica a la <strong>${escaparTexto(anterior.numero)}</strong>.`,
+            (cambios => cambios.length
+              ? `<strong>Lo que cambió:</strong><br>${cambios.map(c => "• " + c).join("<br>")}`
+              : `<strong>Lo que cambió:</strong> nada. La nueva queda igual a la anterior (salvo el número y la fecha de emisión).`
+            )(detalleDeCambios(anterior, datos, total)),
             `Al confirmar, la factura <strong>${escaparTexto(anterior.numero)}</strong> queda <strong>anulada</strong>. Las dos quedan en el listado.`,
             "Una vez emitida no se puede editar ni borrar, solo anular.",
           ],
