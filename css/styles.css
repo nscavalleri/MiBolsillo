@@ -1379,6 +1379,10 @@ table.emitidas-tabla th { text-align: left; }
 table.emitidas-tabla td { padding: 8px 6px; vertical-align: middle; }
 table.emitidas-tabla th:nth-child(4), table.emitidas-tabla td.emitidas-total { text-align: right; }
 .emitidas-numero { font-weight: 700; white-space: nowrap; }
+/* Alineado a la izquierda (a pedido de Nadia), junto con las marcas "Rectifica a la…"
+   de abajo. Hace falta el selector largo para ganarle a table.pivot td, que
+   alinea todo a la derecha. */
+table.emitidas-tabla td.emitidas-numero { text-align: left; }
 .emitidas-fecha { white-space: nowrap; }
 .emitidas-total { white-space: nowrap; font-variant-numeric: tabular-nums; }
 /* Los cuatro botones de acción, siempre en un renglón y sin que la columna

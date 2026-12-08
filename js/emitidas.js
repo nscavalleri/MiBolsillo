@@ -601,7 +601,8 @@ function movimientoDe(f) {
 }
 
 // La "descripción de la factura" es lo que dicen sus líneas: los conceptos
-// separados por " + ". Es lo que se le sugiere al movimiento.
+// separados por " + ". Es la última parte de la descripción que se le
+// sugiere al movimiento (ver sugerenciaDeCobro).
 function descripcionDeCobro(f) {
   return state.facturasLineas
     .filter(l => String(l.factura_id) === String(f.id))
@@ -618,8 +619,14 @@ function textoImporte(monto, monedaId) {
 function sugerenciaDeCobro(f) {
   const v = state.clientesVersiones.find(x => String(x.id) === String(f.cliente_version_id));
   const ficha = v ? state.clientes.find(c => String(c.id) === String(v.cliente_id)) : null;
+  const nombreDelCliente = ficha ? nombreCliente(ficha) : (v ? v.nombre_legal : "");
+  // Descripción sugerida del movimiento: "Cliente - Factura 20260003 - lo que
+  // dicen las líneas". Se arma así para que, mirando Gastos, se sepa de qué
+  // cliente y de qué factura es el ingreso. Es solo una sugerencia: se edita.
+  const descripcion = [nombreDelCliente, `Factura ${f.numero}`, descripcionDeCobro(f)]
+    .map(t => String(t || "").trim()).filter(Boolean).join(" - ");
   return {
-    resumen: `Factura ${f.numero} · ${ficha ? nombreCliente(ficha) : (v ? v.nombre_legal : "")} · ${textoImporte(f.total, f.moneda_id)}`,
+    resumen: `Factura ${f.numero} · ${nombreDelCliente} · ${textoImporte(f.total, f.moneda_id)}`,
     conceptos: state.conceptos.filter(c => c.activo),
     origenes: state.origenes.filter(o => o.activo),
     valores: {
@@ -627,7 +634,7 @@ function sugerenciaDeCobro(f) {
       conceptoId: idPorNombre(state.conceptos, CONCEPTO_DE_COBRO),
       origenId: idPorNombre(state.origenes, ORIGEN_DE_COBRO),
       monto: Number(f.total),
-      descripcion: descripcionDeCobro(f),
+      descripcion,
       monedaNombre: nombreMoneda(f.moneda_id),
     },
   };
