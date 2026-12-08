@@ -19,8 +19,11 @@
 //     Conciliación.
 //   Destildados por defecto: Distribución mensual, Flujo de caja mensual,
 //     Configuración.
-// El checkbox "Todo" de arriba tilda o destilda los diez de un tirón;
-// también se actualiza solo (tildado SOLO cuando los diez están tildados,
+//   Facturas (agregado después, a pedido de Nadia: "incluí las facturas en
+//     el backup"): arranca TILDADO, porque un backup que se olvida de las
+//     facturas no sirve. Es un archivo con varias hojas (ver hojasFacturas()).
+// El checkbox "Todo" de arriba tilda o destilda todos los reportes de un tirón;
+// también se actualiza solo (tildado SOLO cuando están todos tildados,
 // igual criterio que el "Todos" de check-list.js) cada vez que se toca
 // cualquiera de los diez a mano.
 //
@@ -60,6 +63,7 @@
 
 import { state } from './state.js';
 import { nombreConcepto, nombreOrigen, nombreMoneda } from './lookups.js';
+import { nombreDePais, nombreMetodoPago } from './facturas-config.js';
 import { avisarError } from './aviso-modal.js';
 import { calcularEvolucion } from './evolucion.js';
 import { construirPivot, totalEnEuros } from './dashboard.js';
@@ -372,6 +376,159 @@ export function hojasConfiguracion() {
   ];
 }
 
+// Facturas: UN archivo con varias hojas, pensado para que se pueda
+// reconstruir todo lo que hay en Facturas sin depender de la base:
+//   Facturas  una fila por factura, con TODO lo que sale impreso en el papel
+//             (cliente, emisor y método de pago tal como estaban el día que
+//             se emitió: son las VERSIONES a las que apunta la factura, no
+//             los datos de hoy), sus importes, su estado y, si es una
+//             rectificativa, a cuál rectifica.
+//   Líneas    los renglones de cada factura (se cruzan por el número).
+//   Clientes  las fichas de hoy, con los datos que no se imprimen (mail,
+//             teléfono, contacto) y si siguen activos.
+//   Mis datos fiscales   el historial de TUS datos (una fila por versión).
+//   Métodos de pago      efectivo y cada cuenta, con sus datos.
+//   Configuración de facturas  IVA/IRPF por defecto, días de vencimiento, etc.
+// Las columnas "Id" y "Movimiento (id)" se incluyen a propósito, igual que
+// en la hoja de Configuración: sirven para volver a vincular cosas.
+// "Estado" es el guardado (Pendiente / Pagada / Anulada); "Vencida" no existe
+// acá porque se calcula (ver estadoVisible en emitidas.js).
+const ESTADOS_FACTURA = { pendiente: "Pendiente", pagada: "Pagada", anulada: "Anulada" };
+
+export function hojasFacturas() {
+  const num2 = x => (x === null || x === undefined || x === "") ? "" : Number(Number(x).toFixed(2));
+  const sino = v => v ? "Sí" : "No";
+  const porNumero = (a, b) => Number(a.anio) - Number(b.anio) || Number(a.correlativo) - Number(b.correlativo);
+  const facturas = state.facturas.slice().sort(porNumero);
+
+  const filasFacturas = facturas.map(f => {
+    const cli = state.clientesVersiones.find(v => String(v.id) === String(f.cliente_version_id)) || {};
+    const emi = state.emisorVersiones.find(v => String(v.id) === String(f.emisor_version_id)) || {};
+    const met = f.metodo_pago_version_id
+      ? state.metodosPagoVersiones.find(v => String(v.id) === String(f.metodo_pago_version_id)) || null
+      : null;
+    const original = (f.rectifica_factura_id !== null && f.rectifica_factura_id !== undefined)
+      ? state.facturas.find(x => String(x.id) === String(f.rectifica_factura_id)) || null
+      : null;
+    // Fecha de pago: la del movimiento asociado, solo si está pagada (igual
+    // que la columna "Pago" de Facturas > Emitidas).
+    const mov = f.estado === "pagada" && f.movimiento_id != null
+      ? state.movimientos.find(m => String(m.id) === String(f.movimiento_id)) || null
+      : null;
+    return {
+      Id: f.id,
+      "Número": f.numero,
+      Estado: ESTADOS_FACTURA[f.estado || "pendiente"] || f.estado,
+      "Rectifica a": original ? original.numero : "",
+      "Fecha de emisión": f.fecha_emision,
+      "Fecha de operación": f.fecha_operacion,
+      Vencimiento: f.fecha_vencimiento,
+      "Fecha de pago": mov ? mov.fecha : "",
+      "Movimiento (id)": f.movimiento_id ?? "",
+      Moneda: nombreMoneda(f.moneda_id),
+      "Base imponible": num2(f.base_imponible),
+      "IVA (%)": f.iva_pct == null ? "" : Number(f.iva_pct),
+      "Importe IVA": f.iva_pct == null ? "" : num2(f.importe_iva),
+      "IRPF (%)": f.irpf_pct == null ? "" : Number(f.irpf_pct),
+      "Importe IRPF": f.irpf_pct == null ? "" : num2(f.importe_irpf),
+      Total: num2(f.total),
+      "Cliente (nombre legal)": cli.nombre_legal || "",
+      "Cliente (ID fiscal)": cli.id_fiscal || "",
+      "Cliente (dirección)": cli.direccion || "",
+      "Cliente (código postal)": cli.codigo_postal || "",
+      "Cliente (ciudad)": cli.ciudad || "",
+      "Cliente (adicional)": cli.adicional || "",
+      "Cliente (país)": nombreDePais(cli.pais_id),
+      "Emisor (nombre)": emi.nombre || "",
+      "Emisor (ID fiscal)": emi.id_fiscal || "",
+      "Emisor (dirección)": emi.direccion || "",
+      "Emisor (código postal)": emi.codigo_postal || "",
+      "Emisor (ciudad)": emi.ciudad || "",
+      "Emisor (adicional)": emi.adicional || "",
+      "Emisor (país)": nombreDePais(emi.pais_id),
+      "Método de pago": met ? nombreMetodoPago(met) : "",
+      "Datos de pago": met ? (met.datos || "") : "",
+      Notas: f.notas || "",
+    };
+  });
+
+  const ordenFactura = new Map(facturas.map((f, i) => [String(f.id), i]));
+  const numeroDe = new Map(facturas.map(f => [String(f.id), f.numero]));
+  const filasLineas = state.facturasLineas
+    .filter(l => numeroDe.has(String(l.factura_id)))
+    .slice()
+    .sort((a, b) => ordenFactura.get(String(a.factura_id)) - ordenFactura.get(String(b.factura_id)) || Number(a.orden) - Number(b.orden))
+    .map(l => ({
+      "Factura": numeroDe.get(String(l.factura_id)),
+      Orden: Number(l.orden) + 1,
+      Concepto: l.concepto,
+      "Precio unitario": num2(l.precio_unitario),
+      Cantidad: Number(l.cantidad),
+      Total: num2(l.total),
+    }));
+
+  const filasClientes = state.clientes.map(c => ({
+    Id: c.id,
+    "Nombre legal": c.nombre_legal,
+    "Nombre comercial": c.nombre_comercial || "",
+    "ID fiscal": c.id_fiscal,
+    "País": nombreDePais(c.pais_id),
+    "Dirección": c.direccion,
+    "Código postal": c.codigo_postal,
+    Ciudad: c.ciudad,
+    Adicional: c.adicional || "",
+    Email: c.email || "",
+    "Teléfono": c.telefono || "",
+    "Contacto (nombre)": c.contacto_nombre || "",
+    "Contacto (apellido)": c.contacto_apellido || "",
+    "Contacto (email)": c.contacto_email || "",
+    "Contacto (teléfono)": c.contacto_telefono || "",
+    Activo: sino(c.activo),
+  }));
+
+  const filasEmisor = state.emisorVersiones.slice()
+    .sort((a, b) => Number(a.id) - Number(b.id))
+    .map(v => ({
+      Id: v.id,
+      "Desde": v.creado_en ? String(v.creado_en).slice(0, 10) : "",
+      Nombre: v.nombre,
+      "ID fiscal": v.id_fiscal,
+      "País": nombreDePais(v.pais_id),
+      "Dirección": v.direccion,
+      "Código postal": v.codigo_postal,
+      Ciudad: v.ciudad,
+      Adicional: v.adicional || "",
+    }));
+
+  const filasMetodos = state.metodosPago.map(m => ({
+    Id: m.id,
+    Tipo: m.tipo === "efectivo" ? "Efectivo" : "Cuenta bancaria",
+    Banco: m.banco || "",
+    Datos: m.datos || "",
+    Activo: sino(m.activo),
+  }));
+
+  const cfg = state.configuracionFacturas || {};
+  const metodoDefecto = cfg.metodo_pago_defecto_id != null
+    ? state.metodosPago.find(m => String(m.id) === String(cfg.metodo_pago_defecto_id)) : null;
+  const filasConfig = [
+    { Campo: "IVA por defecto (%)", Valor: cfg.iva_defecto ?? "" },
+    { Campo: "IRPF por defecto (%)", Valor: cfg.irpf_defecto ?? "" },
+    { Campo: "Días hasta el vencimiento", Valor: cfg.dias_vencimiento ?? "" },
+    { Campo: "Moneda por defecto", Valor: cfg.moneda_defecto_id != null ? nombreMoneda(cfg.moneda_defecto_id) : "" },
+    { Campo: "Método de pago por defecto", Valor: metodoDefecto ? nombreMetodoPago(metodoDefecto) : "" },
+  ];
+
+  return [
+    { nombre: "Facturas", filas: filasFacturas },
+    { nombre: "Líneas", filas: filasLineas },
+    { nombre: "Clientes", filas: filasClientes },
+    { nombre: "Mis datos fiscales", filas: filasEmisor },
+    { nombre: "Métodos de pago", filas: filasMetodos },
+    { nombre: "Configuración de facturas", filas: filasConfig },
+  ];
+}
+
 // --- Qué checkbox genera qué archivo ----------------------------------------
 //
 // Un archivo por tilde (a pedido de Nadia), salvo Asignación y Configuración
@@ -418,6 +575,10 @@ const REPORTES = [
   {
     chk: "backupChkConciliacion", archivo: "conciliacion",
     construir: () => [{ nombre: "Conciliación", filas: filasConciliacion() }],
+  },
+  {
+    chk: "backupChkFacturas", archivo: "facturas",
+    construir: hojasFacturas,
   },
   {
     chk: "backupChkConfiguracion", archivo: "configuracion",
