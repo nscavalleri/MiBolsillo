@@ -682,6 +682,9 @@ export function setupFacturar() {
     // --- Rectificación: se valida con lo que hay cargado y se pregunta ---
     let anterior = null;
     let eliminarMovimiento = false;
+    // Solo se completa si Nadia elige corregir el importe del ingreso; con
+    // null, la base lo deja como estaba.
+    let montoMovimiento = null;
     if (rectificando) {
       anterior = facturaOriginal(rectificando.id);
       if (!anterior) {
@@ -725,21 +728,53 @@ export function setupFacturar() {
     // Si la que se anula estaba pagada y tiene su ingreso registrado en
     // Gastos, se pregunta qué hacer con él. Cancelar acá cancela TODO: no se
     // emite ni se anula nada.
+    //
+    // Las dos salidas dejan el ingreso en un lugar donde se ve: o se borra,
+    // o PASA A LA FACTURA NUEVA (que entonces nace pagada). Antes había una
+    // tercera, "dejar el movimiento", que lo dejaba colgado de la factura
+    // anulada: la plata seguía en Gastos pero ninguna factura la mostraba,
+    // porque la columna "Pago" de Emitidas solo se completa en las pagadas.
     if (rectificando) {
       const mov = (anterior.estado || "pendiente") === "pagada" && anterior.movimiento_id != null
         ? state.movimientos.find(m => String(m.id) === String(anterior.movimiento_id)) || null
         : null;
       if (mov) {
+        const sim = simboloDeMoneda(mov.moneda_id);
+        const importeIngreso = Number(mov.monto).toFixed(2);
+        const importeNuevo = Number(total).toFixed(2);
+        const mismoImporte = importeIngreso === importeNuevo;
+
+        const pasarTalCual = {
+          id: "pasar",
+          titulo: mismoImporte ? "Pasarlo a la factura nueva" : "Pasarlo sin cambiarle el importe",
+          detalle: mismoImporte
+            ? "El ingreso queda asociado a la factura nueva, que sale como pagada. Es lo normal cuando el dinero ya entró y lo que estás corrigiendo es la factura."
+            : `El ingreso queda en la factura nueva con sus ${importeIngreso} ${sim}. Elegí esto si eso es lo que realmente entró a la cuenta.`,
+        };
+        const eliminar = {
+          id: "eliminar",
+          titulo: "Eliminar el movimiento",
+          detalle: "Se borra de Gastos > Movimientos y deja de contar en tus saldos. No se puede deshacer. La factura nueva sale como pendiente.",
+        };
+        // Cuando la rectificativa no sale por lo mismo que se cobró, se
+        // ofrece además corregir el importe del ingreso. No se hace solo:
+        // es plata ya cargada en Gastos y puede estar bien como está (si
+        // eso fue lo que entró al banco), así que lo decide Nadia.
+        const actualizar = {
+          id: "pasar-actualizar",
+          titulo: "Pasarlo y actualizar el importe",
+          detalle: `El ingreso queda en la factura nueva y su importe pasa de ${importeIngreso} a ${importeNuevo} ${sim}, el de la factura nueva. Elegí esto si el importe que estaba cobrado era el equivocado.`,
+        };
+
         const eleccion = await pedirEleccion({
-          titulo: "¿Qué hacemos con el ingreso de la factura que se anula?",
-          bajada: `La factura ${anterior.numero} estaba pagada y tiene registrado un ingreso de ${Number(mov.monto).toFixed(2)} ${simboloDeMoneda(mov.moneda_id)} del ${mov.fecha}.`,
-          opciones: [
-            { id: "eliminar", titulo: "Eliminar el movimiento", detalle: "Se borra de Gastos > Movimientos y deja de contar en tus saldos. No se puede deshacer. La factura nueva sale como pendiente." },
-            { id: "mantener", titulo: "Dejar el movimiento", detalle: "La plata sigue registrada en Gastos. Si ya no corresponde, lo tenés que borrar a mano." },
-          ],
+          titulo: "¿Qué hacemos con el ingreso ya cobrado?",
+          bajada: `La factura ${anterior.numero} estaba pagada y tiene registrado un ingreso de ${importeIngreso} ${sim} del ${fechaLegible(mov.fecha)}.` +
+            (mismoImporte ? "" : ` La factura nueva es por ${importeNuevo} ${sim}.`),
+          opciones: mismoImporte ? [pasarTalCual, eliminar] : [actualizar, pasarTalCual, eliminar],
         });
         if (!eleccion) return;
         eliminarMovimiento = eleccion === "eliminar";
+        montoMovimiento = eleccion === "pasar-actualizar" ? Number(total) : null;
       }
     }
 
@@ -781,6 +816,7 @@ export function setupFacturar() {
       ? await getClient().rpc("rectificar_factura", {
           p_factura_anterior_id: anterior.id,
           p_eliminar_movimiento: eliminarMovimiento,
+          p_monto_movimiento: montoMovimiento,
           ...argumentos,
         })
       : await getClient().rpc("emitir_factura", argumentos);
