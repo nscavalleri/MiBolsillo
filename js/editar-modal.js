@@ -154,7 +154,7 @@ export function setupEditarModal() {
   document.getElementById("formEditarItem").addEventListener("submit", async (e) => {
     e.preventDefault();
     if (!contextoActual) return;
-    const { tabla, id, campoCantidad, campoDescripcion, campoMoneda, campoOrigen, campoSigno } = contextoActual;
+    const { tabla, id, campoCantidad, campoDescripcion, campoSimbolo, campoMoneda, campoOrigen, campoSigno } = contextoActual;
 
     const nombre = document.getElementById("editarItemNombre").value.trim();
     if (!nombre) return;
